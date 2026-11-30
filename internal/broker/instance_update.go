@@ -762,6 +762,10 @@ func (b *UpdateEndpoint) insertActionForSMCredentialsUpdateWhenChanged(currentCr
 		return
 	}
 
+	if previousCreds == nil {
+		logger.Info(fmt.Sprintf("No previous Service Manager credentials found for instance %s.", instanceID))
+		return
+	}
 	// Only create an action for SM credentials update if there are changes in the credentials
 	fieldsChanged := []string{}
 	if previousCreds.ClientID != currentCreds.ClientID {

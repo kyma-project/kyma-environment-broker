@@ -311,7 +311,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	assert.NotEqual(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed")
 
 	// then — description records label-removal + credential sync
-	assert.Contains(t, result.Description, "skip-reconciliation label removed")
+	assert.Contains(t, result.Description, "removing label and syncing credentials")
 
 	// then — log records that label was removed
 	logOutput := logBuf.String()
