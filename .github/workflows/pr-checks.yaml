@@ -27,11 +27,32 @@ jobs:
         run: |
           echo "PRs from kyma-gopher are automatically green"
           exit 0
-      - uses: wechuli/allcheckspassed@1e77c91db5ec91faa94bf441f91b91327d269ab0
+      - name: Wait for all checks to pass
         if: ${{ github.event.pull_request.user.login != 'kyma-gopher[bot]' }}
-        with:
-          delay: '1'
-          retries: '15'
-          polling_interval: '1'
-          checks_exclude: 'markdown-link-check,enable-auto-merge,run-govulncheck,scan,restricted-gate,kyma-environment-broker-image,environments-cleanup-image,deprovision-retrigger-image,expirator-image,runtime-reconciler-image,subaccount-cleanup-image,subaccount-sync-image,schema-migrator-image,service-binding-cleanup-image,keb-analytics-image'
-          verbose: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXCLUDE_CHECKS: 'markdown-link-check,enable-auto-merge,run-govulncheck,scan,restricted-gate,kyma-environment-broker-image,environments-cleanup-image,deprovision-retrigger-image,expirator-image,runtime-reconciler-image,subaccount-cleanup-image,subaccount-sync-image,schema-migrator-image,service-binding-cleanup-image,keb-analytics-image'
+        run: |
+          sleep 60
+          for i in $(seq 1 15); do
+            echo "Poll attempt $i/15"
+            STATUSES=$(gh api repos/${{ github.repository }}/commits/${{ github.event.pull_request.head.sha }}/check-runs --paginate --jq '.check_runs[] | select(.name != "checks-passed") | {name: .name, status: .status, conclusion: .conclusion}')
+            FAILED=$(echo "$STATUSES" | jq -r '. | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | select(.name | IN($ENV.EXCLUDE_CHECKS | split(",")[])|not) | .name')
+            PENDING=$(echo "$STATUSES" | jq -r '. | select(.status != "completed") | select(.name | IN($ENV.EXCLUDE_CHECKS | split(",")[])|not) | .name')
+            echo "Failed checks: ${FAILED:-none}"
+            echo "Pending checks: ${PENDING:-none}"
+            if [ -n "$FAILED" ]; then
+              echo "::error ::The following checks failed: $FAILED"
+              exit 1
+            fi
+            if [ -z "$PENDING" ]; then
+              echo "All required checks passed"
+              exit 0
+            fi
+            if [ "$i" -lt 15 ]; then
+              echo "Waiting 60s before next poll..."
+              sleep 60
+            fi
+          done
+          echo "::error ::Timed out waiting for checks to complete. Still pending: $PENDING"
+          exit 1
