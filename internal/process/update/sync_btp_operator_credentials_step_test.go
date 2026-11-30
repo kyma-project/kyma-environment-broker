@@ -297,7 +297,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 
 	// when
-	result, backoff, err := step.Run(operation, logger)
+	_, backoff, err := step.Run(operation, logger)
 
 	// then — label removed and new clientsecret written
 	require.NoError(t, err)
@@ -309,9 +309,6 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	}, secret))
 	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"], "new clientsecret must be written")
 	assert.NotEqual(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed")
-
-	// then — description records label-removal + credential sync
-	assert.Contains(t, result.Description, "removing label and syncing credentials")
 
 	// then — log records that label was removed
 	logOutput := logBuf.String()

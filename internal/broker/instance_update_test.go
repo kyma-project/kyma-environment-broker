@@ -3601,3 +3601,99 @@ func TestUpdateEndpoint_SMCredentials_MultiplePartialPatches_AccumulateCorrectly
 	assert.Equal(t, "https://sm.v2", creds.ServiceManagerURL, "sm_url from second patch must be applied")
 	assert.Equal(t, "https://token.original", creds.URL, "url must survive both patches")
 }
+
+// smCredentialsUpdateActions returns only the SM-credentials-update actions recorded for the instance.
+func smCredentialsUpdateActions(t *testing.T, st storage.BrokerStorage) []pkg.Action {
+	t.Helper()
+	all, err := st.Actions().ListActionsByInstanceID(instanceID)
+	require.NoError(t, err)
+	var filtered []pkg.Action
+	for _, a := range all {
+		if a.Type == pkg.SMCredentialsUpdateActionType {
+			filtered = append(filtered, a)
+		}
+	}
+	return filtered
+}
+
+func TestUpdateEndpoint_SMCredentials_FullRotation_RecordsActionWithAllFields(t *testing.T) {
+	// given
+	st := storage.NewMemoryStorage()
+	require.NoError(t, st.Instances().Insert(instanceWithSMCreds(fullSMCreds())))
+	require.NoError(t, st.Operations().InsertOperation(fixProvisioningOperation("01")))
+	svc := newSMCredentialsUpdateSvc(t, st)
+
+	// when — PATCH rotates every field
+	_, err := svc.Update(context.Background(), instanceID, domain.UpdateDetails{
+		PlanID: broker.AWSPlanID,
+		RawContext: json.RawMessage(`{
+			"sm_operator_credentials": {
+				"clientid":     "new-cid",
+				"clientsecret": "new-secret",
+				"sm_url":       "https://sm.new",
+				"url":          "https://token.new",
+				"xsappname":    "new-app"
+			}
+		}`),
+	}, true)
+	require.NoError(t, err)
+
+	// then — exactly one action listing all five changed fields
+	actions := smCredentialsUpdateActions(t, st)
+	require.Len(t, actions, 1)
+	assert.Contains(t, actions[0].Message, "ClientID")
+	assert.Contains(t, actions[0].Message, "ClientSecret")
+	assert.Contains(t, actions[0].Message, "ServiceManagerURL")
+	assert.Contains(t, actions[0].Message, "URL")
+	assert.Contains(t, actions[0].Message, "XSAppName")
+}
+
+func TestUpdateEndpoint_SMCredentials_PartialRotation_RecordsActionWithOnlyChangedField(t *testing.T) {
+	// given
+	st := storage.NewMemoryStorage()
+	require.NoError(t, st.Instances().Insert(instanceWithSMCreds(fullSMCreds())))
+	require.NoError(t, st.Operations().InsertOperation(fixProvisioningOperation("01")))
+	svc := newSMCredentialsUpdateSvc(t, st)
+
+	// when — PATCH rotates only clientsecret
+	_, err := svc.Update(context.Background(), instanceID, domain.UpdateDetails{
+		PlanID:     broker.AWSPlanID,
+		RawContext: json.RawMessage(`{"sm_operator_credentials":{"clientsecret":"rotated-secret"}}`),
+	}, true)
+	require.NoError(t, err)
+
+	// then — action lists only ClientSecret, no other field
+	actions := smCredentialsUpdateActions(t, st)
+	require.Len(t, actions, 1)
+	assert.Contains(t, actions[0].Message, "ClientSecret")
+	assert.NotContains(t, actions[0].Message, "ClientID")
+	assert.NotContains(t, actions[0].Message, "ServiceManagerURL")
+	assert.NotContains(t, actions[0].Message, "XSAppName")
+}
+
+func TestUpdateEndpoint_SMCredentials_NoChange_RecordsNoAction(t *testing.T) {
+	// given
+	st := storage.NewMemoryStorage()
+	require.NoError(t, st.Instances().Insert(instanceWithSMCreds(fullSMCreds())))
+	require.NoError(t, st.Operations().InsertOperation(fixProvisioningOperation("01")))
+	svc := newSMCredentialsUpdateSvc(t, st)
+
+	// when — PATCH resends the identical credentials (no field actually differs)
+	_, err := svc.Update(context.Background(), instanceID, domain.UpdateDetails{
+		PlanID: broker.AWSPlanID,
+		RawContext: json.RawMessage(`{
+			"sm_operator_credentials": {
+				"clientid":     "original-cid",
+				"clientsecret": "original-secret",
+				"sm_url":       "https://sm.original",
+				"url":          "https://token.original",
+				"xsappname":    "original-app"
+			}
+		}`),
+	}, true)
+	require.NoError(t, err)
+
+	// then — no SM credentials action is recorded
+	actions := smCredentialsUpdateActions(t, st)
+	assert.Empty(t, actions)
+}

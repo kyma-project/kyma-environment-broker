@@ -713,6 +713,13 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	// todo: remove the code below when we are sure the ERSContext contains required values.
 	// This code is done because the PATCH request contains only some of fields and that requests made the ERS context empty in the past.
 	existingSMOperatorCredentials := instance.Parameters.ErsContext.SMOperatorCredentials
+	// snapshot the previous credentials by value before the merge below mutates them in place,
+	// so the change detection can compare the new values against the real previous ones
+	var previousSMOperatorCredentials *internal.ServiceManagerOperatorCredentials
+	if existingSMOperatorCredentials != nil {
+		credsCopy := *existingSMOperatorCredentials
+		previousSMOperatorCredentials = &credsCopy
+	}
 	instance.Parameters.ErsContext = lastProvisioningOperation.ProvisioningParameters.ErsContext
 	// but do not change existing SM operator credentials
 	instance.Parameters.ErsContext.SMOperatorCredentials = existingSMOperatorCredentials
@@ -735,7 +742,7 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	}
 
 	needUpdateCustomResources := b.handleSubaccountMoveRequest(instance, ersContext, logger)
-	b.insertActionForSMCredentialsUpdateWhenChanged(instance.Parameters.ErsContext.SMOperatorCredentials, ersContext.SMOperatorCredentials, instance.InstanceID, logger)
+	b.insertActionForSMCredentialsUpdateWhenChanged(instance.Parameters.ErsContext.SMOperatorCredentials, previousSMOperatorCredentials, instance.InstanceID, logger)
 
 	newInstance, err := b.instanceStorage.Update(*instance)
 	if err != nil {
