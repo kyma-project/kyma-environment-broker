@@ -352,8 +352,8 @@ func TestSyncBTPOperatorCredentialsStep_IncompleteCredsSkipsWhenSecretExists(t *
 
 	existingSecret := &apicorev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      btpmanagercredentials.BtpManagerSecretName,
-			Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+			Name:            btpmanagercredentials.BtpManagerSecretName,
+			Namespace:       btpmanagercredentials.BtpManagerSecretNamespace,
 			ResourceVersion: "1",
 		},
 		Data: map[string][]byte{

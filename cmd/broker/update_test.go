@@ -6136,8 +6136,8 @@ func TestUpdateBTPCredentials_SkipReconciliationLabel_UserManagedSecret_NotTouch
 	// — simulates user who replaced the secret with credentials from a different SM instance
 	existingSecret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
 	existingSecret.Labels[btpmgrcredentials.SkipReconciliationLabel] = "true"
-	existingSecret.Data["sm_url"] = []byte("https://user-managed-sm.url")        // different from "https://sm.url"
-	existingSecret.Data["tokenurl"] = []byte("https://user-managed-token.url")  // different from "https://token.url"
+	existingSecret.Data["sm_url"] = []byte("https://user-managed-sm.url")      // different from "https://sm.url"
+	existingSecret.Data["tokenurl"] = []byte("https://user-managed-token.url") // different from "https://token.url"
 	require.NoError(t, suite.k8sSKR.Update(context.Background(), existingSecret))
 	rvWithLabel := existingSecret.ResourceVersion
 
