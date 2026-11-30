@@ -274,7 +274,7 @@ func SecretStableFieldsMatch(existing *v1.Secret, creds *internal.ServiceManager
 	if existing == nil || creds == nil {
 		return false
 	}
-	return reflect.DeepEqual(existing.Data[secretSmUrl], []byte(creds.ServiceManagerURL)) &&
+	return reflect.DeepEqual(existing.Data[secretClientId], []byte(creds.ClientID)) &&
 		reflect.DeepEqual(existing.Data[secretTokenUrl], []byte(creds.URL))
 }
 
@@ -385,7 +385,11 @@ func CreateOrUpdateSecret(k8sClient client.Client, futureSecret *v1.Secret, log 
 		return nil
 	default:
 		if !reflect.DeepEqual(currentSecret.Labels, BtpManagerLabels) {
-			log.Warn(fmt.Sprintf("the secret %s was not created by KEB and its data will be overwritten", BtpManagerSecretName))
+			if currentSecret.Labels[SkipReconciliationLabel] == "true" {
+				log.Info(fmt.Sprintf("the skip-reconciliation label will be deleted from secret %s, from now on the secret will be automatically managed by KEB", BtpManagerSecretName))
+			} else {
+				log.Warn(fmt.Sprintf("the secret %s was not created by KEB and its data will be overwritten", BtpManagerSecretName))
+			}
 		}
 
 		currentSecret.Data = futureSecret.Data

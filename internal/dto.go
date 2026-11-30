@@ -126,43 +126,43 @@ func InheritMissingERSContext(currentOperation, previousOperation ERSContext) ER
 	return currentOperation
 }
 
-func UpdateInstanceERSContext(instance, requestContext ERSContext) ERSContext {
+func UpdateInstanceERSContext(currentContext, requestContext ERSContext) ERSContext {
 	if requestContext.SMOperatorCredentials != nil {
-		if instance.SMOperatorCredentials == nil {
-			instance.SMOperatorCredentials = &ServiceManagerOperatorCredentials{}
+		if currentContext.SMOperatorCredentials == nil { //never nil
+			currentContext.SMOperatorCredentials = &ServiceManagerOperatorCredentials{}
 		}
 		if requestContext.SMOperatorCredentials.ClientID != "" {
-			instance.SMOperatorCredentials.ClientID = requestContext.SMOperatorCredentials.ClientID
+			currentContext.SMOperatorCredentials.ClientID = requestContext.SMOperatorCredentials.ClientID
 		}
 		if requestContext.SMOperatorCredentials.ClientSecret != "" {
-			instance.SMOperatorCredentials.ClientSecret = requestContext.SMOperatorCredentials.ClientSecret
+			currentContext.SMOperatorCredentials.ClientSecret = requestContext.SMOperatorCredentials.ClientSecret
 		}
 		if requestContext.SMOperatorCredentials.ServiceManagerURL != "" {
-			instance.SMOperatorCredentials.ServiceManagerURL = requestContext.SMOperatorCredentials.ServiceManagerURL
+			currentContext.SMOperatorCredentials.ServiceManagerURL = requestContext.SMOperatorCredentials.ServiceManagerURL
 		}
 		if requestContext.SMOperatorCredentials.URL != "" {
-			instance.SMOperatorCredentials.URL = requestContext.SMOperatorCredentials.URL
+			currentContext.SMOperatorCredentials.URL = requestContext.SMOperatorCredentials.URL
 		}
 		if requestContext.SMOperatorCredentials.XSAppName != "" {
-			instance.SMOperatorCredentials.XSAppName = requestContext.SMOperatorCredentials.XSAppName
+			currentContext.SMOperatorCredentials.XSAppName = requestContext.SMOperatorCredentials.XSAppName
 		}
 	}
 	if requestContext.CommercialModel != nil {
-		instance.CommercialModel = requestContext.CommercialModel
+		currentContext.CommercialModel = requestContext.CommercialModel
 	}
 	if requestContext.LicenseType != nil {
-		instance.LicenseType = requestContext.LicenseType
+		currentContext.LicenseType = requestContext.LicenseType
 	}
 	if requestContext.Origin != nil {
-		instance.Origin = requestContext.Origin
+		currentContext.Origin = requestContext.Origin
 	}
 	if requestContext.Platform != nil {
-		instance.Platform = requestContext.Platform
+		currentContext.Platform = requestContext.Platform
 	}
 	if requestContext.Region != nil {
-		instance.Region = requestContext.Region
+		currentContext.Region = requestContext.Region
 	}
-	return instance
+	return currentContext
 }
 
 func (e ERSContext) ExternalLicenseType() *bool {

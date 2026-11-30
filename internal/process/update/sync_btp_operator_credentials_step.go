@@ -75,30 +75,9 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		return s.operationManager.RetryOperation(operation, "failed to get sap-btp-manager secret", getErr, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 	}
 
-	skipLabelRemoved := false
-	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
-		creds := operation.ProvisioningParameters.ErsContext.SMOperatorCredentials
-		if !btpmanagercredentials.SecretStableFieldsMatch(current, creds) {
-			// sm_url or tokenurl differ — user intentionally manages this secret
-			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — user manages this secret, skipping",
-				"runtimeID", operation.RuntimeID,
-			)
-			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
-		}
-		// sm_url and tokenurl match — label was set only for credential rotation; remove it
-		log.Info("sap-btp-manager secret has skip-reconciliation label but stable fields match — removing label and syncing credentials",
-			"runtimeID", operation.RuntimeID,
-		)
-		delete(current.Labels, btpmanagercredentials.SkipReconciliationLabel)
-		if err := k8sClient.Update(context.Background(), current); err != nil {
-			log.Warn("failed to remove skip-reconciliation label, will retry", "runtimeID", operation.RuntimeID, "error", err)
-			return s.operationManager.RetryOperation(operation, "failed to remove skip-reconciliation label", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
-		}
-		skipLabelRemoved = true
-	}
-
 	creds := operation.ProvisioningParameters.ErsContext.SMOperatorCredentials
 	desired, err := btpmanagercredentials.PrepareSecret(creds, clusterID)
+
 	if err != nil {
 		if getErr == nil {
 			// Existing secret on the cluster is still valid — skip rather than fail permanently.
@@ -107,6 +86,21 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		}
 		log.Error("credentials are incomplete and no existing secret to fall back on", "error", err)
 		return s.operationManager.OperationFailed(operation, "credentials are incomplete", err, log)
+	}
+
+	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
+		if btpmanagercredentials.SecretStableFieldsMatch(current, creds) {
+			// sm_url and tokenurl match — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
+			log.Info("sap-btp-manager secret has skip-reconciliation label but stable fields match — removing label and syncing credentials", "runtimeID", operation.RuntimeID)
+			if err := btpmanagercredentials.CreateOrUpdateSecret(k8sClient, desired, log); err != nil {
+				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
+				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
+			}
+		} else {
+			// clientID or tokenurl differ — user intentionally manages this secret
+			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — user manages this secret, skipping", "runtimeID", operation.RuntimeID)
+			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
+		}
 	}
 
 	if getErr == nil && btpmanagercredentials.SecretSatisfiesDesired(current, desired) {
@@ -120,10 +114,6 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 	}
 
-	if skipLabelRemoved {
-		log.Info("sap-btp-manager secret synced successfully, skip-reconciliation label removed", "runtimeID", operation.RuntimeID)
-		return s.setDescription(operation, "BTP operator secret updated: skip-reconciliation label removed and credentials synced", log)
-	}
 	log.Info("sap-btp-manager secret synced successfully", "runtimeID", operation.RuntimeID)
 	return s.setDescription(operation, "BTP operator secret updated with new credentials", log)
 }

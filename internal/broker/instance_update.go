@@ -735,7 +735,7 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	}
 
 	needUpdateCustomResources := b.handleSubaccountMoveRequest(instance, ersContext, logger)
-	b.insertActionForSMCredentialsUpdate(instance, ersContext, existingSMOperatorCredentials, logger)
+	b.insertActionForSMCredentialsUpdateWhenChanged(instance.Parameters.ErsContext.SMOperatorCredentials, ersContext.SMOperatorCredentials, instance.InstanceID, logger)
 
 	newInstance, err := b.instanceStorage.Update(*instance)
 	if err != nil {
@@ -757,28 +757,44 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	return newInstance, changed, nil
 }
 
-func (b *UpdateEndpoint) insertActionForSMCredentialsUpdate(instance *internal.Instance, ersContext internal.ERSContext, previousCreds *internal.ServiceManagerOperatorCredentials, logger *slog.Logger) {
-	if ersContext.SMOperatorCredentials == nil {
+func (b *UpdateEndpoint) insertActionForSMCredentialsUpdateWhenChanged(currentCreds, previousCreds *internal.ServiceManagerOperatorCredentials, instanceID string, logger *slog.Logger) {
+	if currentCreds == nil {
 		return
 	}
-	oldClientID := ""
-	if previousCreds != nil {
-		oldClientID = previousCreds.ClientID
+
+	// Only create an action for SM credentials update if there are changes in the credentials
+	fieldsChanged := []string{}
+	if previousCreds.ClientID != currentCreds.ClientID {
+		fieldsChanged = append(fieldsChanged, "ClientID")
 	}
-	newClientID := ""
-	if instance.Parameters.ErsContext.SMOperatorCredentials != nil {
-		newClientID = instance.Parameters.ErsContext.SMOperatorCredentials.ClientID
+	if previousCreds.ClientSecret != currentCreds.ClientSecret {
+		fieldsChanged = append(fieldsChanged, "ClientSecret")
 	}
-	message := fmt.Sprintf("Service Manager credentials updated for instance %s.", instance.InstanceID)
-	if err := b.actionStorage.InsertAction(
-		pkg.SMCredentialsUpdateActionType,
-		instance.InstanceID,
-		message,
-		oldClientID,
-		newClientID,
-	); err != nil {
-		logger.Error(fmt.Sprintf("while inserting action %q with message %s for instance ID %s: %v", pkg.SMCredentialsUpdateActionType, message, instance.InstanceID, err))
+	if previousCreds.ServiceManagerURL != currentCreds.ServiceManagerURL {
+		fieldsChanged = append(fieldsChanged, "ServiceManagerURL")
 	}
+	if previousCreds.URL != currentCreds.URL {
+		fieldsChanged = append(fieldsChanged, "URL")
+	}
+	if previousCreds.XSAppName != currentCreds.XSAppName {
+		fieldsChanged = append(fieldsChanged, "XSAppName")
+	}
+
+	if len(fieldsChanged) != 0 {
+		message := fmt.Sprintf("Service Manager credentials updated for instance %s. Fields changed: %v", instanceID, fieldsChanged)
+		if err := b.actionStorage.InsertAction(
+			pkg.SMCredentialsUpdateActionType,
+			instanceID,
+			message,
+			"",
+			"",
+		); err != nil {
+			logger.Error(fmt.Sprintf("while inserting action %q with message %s for instance ID %s: %v", pkg.SMCredentialsUpdateActionType, message, instanceID, err))
+		}
+	} else {
+		logger.Info(fmt.Sprintf("No Service Manager credentials changed for instance %s.", instanceID))
+	}
+
 }
 
 func (b *UpdateEndpoint) handleSubaccountMoveRequest(instance *internal.Instance, ersContext internal.ERSContext, logger *slog.Logger) bool {
