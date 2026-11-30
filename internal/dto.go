@@ -126,41 +126,41 @@ func InheritMissingERSContext(currentOperation, previousOperation ERSContext) ER
 	return currentOperation
 }
 
-func UpdateInstanceERSContext(instance, operation ERSContext) ERSContext {
-	if operation.SMOperatorCredentials != nil {
+func UpdateInstanceERSContext(instance, requestContext ERSContext) ERSContext {
+	if requestContext.SMOperatorCredentials != nil {
 		if instance.SMOperatorCredentials == nil {
 			instance.SMOperatorCredentials = &ServiceManagerOperatorCredentials{}
 		}
-		if operation.SMOperatorCredentials.ClientID != "" {
-			instance.SMOperatorCredentials.ClientID = operation.SMOperatorCredentials.ClientID
+		if requestContext.SMOperatorCredentials.ClientID != "" {
+			instance.SMOperatorCredentials.ClientID = requestContext.SMOperatorCredentials.ClientID
 		}
-		if operation.SMOperatorCredentials.ClientSecret != "" {
-			instance.SMOperatorCredentials.ClientSecret = operation.SMOperatorCredentials.ClientSecret
+		if requestContext.SMOperatorCredentials.ClientSecret != "" {
+			instance.SMOperatorCredentials.ClientSecret = requestContext.SMOperatorCredentials.ClientSecret
 		}
-		if operation.SMOperatorCredentials.ServiceManagerURL != "" {
-			instance.SMOperatorCredentials.ServiceManagerURL = operation.SMOperatorCredentials.ServiceManagerURL
+		if requestContext.SMOperatorCredentials.ServiceManagerURL != "" {
+			instance.SMOperatorCredentials.ServiceManagerURL = requestContext.SMOperatorCredentials.ServiceManagerURL
 		}
-		if operation.SMOperatorCredentials.URL != "" {
-			instance.SMOperatorCredentials.URL = operation.SMOperatorCredentials.URL
+		if requestContext.SMOperatorCredentials.URL != "" {
+			instance.SMOperatorCredentials.URL = requestContext.SMOperatorCredentials.URL
 		}
-		if operation.SMOperatorCredentials.XSAppName != "" {
-			instance.SMOperatorCredentials.XSAppName = operation.SMOperatorCredentials.XSAppName
+		if requestContext.SMOperatorCredentials.XSAppName != "" {
+			instance.SMOperatorCredentials.XSAppName = requestContext.SMOperatorCredentials.XSAppName
 		}
 	}
-	if operation.CommercialModel != nil {
-		instance.CommercialModel = operation.CommercialModel
+	if requestContext.CommercialModel != nil {
+		instance.CommercialModel = requestContext.CommercialModel
 	}
-	if operation.LicenseType != nil {
-		instance.LicenseType = operation.LicenseType
+	if requestContext.LicenseType != nil {
+		instance.LicenseType = requestContext.LicenseType
 	}
-	if operation.Origin != nil {
-		instance.Origin = operation.Origin
+	if requestContext.Origin != nil {
+		instance.Origin = requestContext.Origin
 	}
-	if operation.Platform != nil {
-		instance.Platform = operation.Platform
+	if requestContext.Platform != nil {
+		instance.Platform = requestContext.Platform
 	}
-	if operation.Region != nil {
-		instance.Region = operation.Region
+	if requestContext.Region != nil {
+		instance.Region = requestContext.Region
 	}
 	return instance
 }
