@@ -103,6 +103,7 @@ func (s *Manager) MatchInstance(kymaName string) (*internal.Instance, error) {
 // All fields are only meaningful when the secret carries skip-reconciliation=true.
 type SkipDiff struct {
 	diffClusterID bool
+	diffClientID  bool
 	diffSmURL     bool
 	diffOther     bool // any of clientid, clientsecret, tokenurl differs while cluster_id and sm_url match
 }
@@ -140,9 +141,11 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 				skippedSameClusterIDSameSmURLOtherDiff++
 			case !skipDiff.diffClusterID && !skipDiff.diffSmURL:
 				skippedSameClusterIDSameSMUrl++
-			case skipDiff.diffClusterID:
+			}
+			if skipDiff.diffClientID {
 				skippedDiffClientId++
-			case skipDiff.diffSmURL:
+			}
+			if skipDiff.diffSmURL {
 				skippedSMUrl++
 			}
 			continue
@@ -244,6 +247,7 @@ func (s *Manager) ReconcileSecretForInstance(instance *internal.Instance) (bool,
 	if value, ok := currentSecret.Labels[skipReconciliationLabel]; ok && value == "true" {
 		s.logger.Info(fmt.Sprintf("skip reconciliation of sap-btp-manager secret for instance %s", instance.InstanceID))
 		diff := SkipDiff{
+			diffClientID:  string(currentSecret.Data[secretClientId]) != string(futureSecret.Data[secretClientId]),
 			diffClusterID: string(currentSecret.Data[secretClusterId]) != string(futureSecret.Data[secretClusterId]),
 			diffSmURL:     string(currentSecret.Data[secretSmUrl]) != string(futureSecret.Data[secretSmUrl]),
 			diffOther: string(currentSecret.Data[secretClientId]) != string(futureSecret.Data[secretClientId]) ||
