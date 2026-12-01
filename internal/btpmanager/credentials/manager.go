@@ -274,17 +274,26 @@ func (s *Manager) ReconcileSecretForInstance(instance *internal.Instance) (bool,
 	return false, false, SkipDiff{}, nil
 }
 
-// SecretStableFieldsMatch reports whether the sm_url and tokenurl in the existing secret
+// SecretStableFieldsMatch reports whether the clientid and tokenurl in the existing secret
 // match the corresponding fields in the incoming credentials.
-// These fields never change when only a service binding is rotated (only clientsecret changes).
+// These fields never change when only a service binding's clientsecret is rotated.
 // A match means the skip-reconciliation label was set for credential rotation, not for user management.
-// Note: clientid is intentionally excluded — it is stored encrypted in the DB and cannot be compared.
 func SecretStableFieldsMatch(existing *v1.Secret, creds *internal.ServiceManagerOperatorCredentials) bool {
 	if existing == nil || creds == nil {
 		return false
 	}
 	return reflect.DeepEqual(existing.Data[secretClientId], []byte(creds.ClientID)) &&
 		reflect.DeepEqual(existing.Data[secretTokenUrl], []byte(creds.URL))
+}
+
+// SecretClusterIDMatches reports whether the cluster_id stored in the existing secret
+// matches the given clusterID. The cluster_id is KEB-owned and stable for the instance,
+// so a mismatch signals an unexpected secret and callers should not treat it as a rotation.
+func SecretClusterIDMatches(existing *v1.Secret, clusterID string) bool {
+	if existing == nil {
+		return false
+	}
+	return reflect.DeepEqual(existing.Data[secretClusterId], []byte(clusterID))
 }
 
 // SecretSatisfiesDesired reports whether s1 already contains all non-empty values from s2.

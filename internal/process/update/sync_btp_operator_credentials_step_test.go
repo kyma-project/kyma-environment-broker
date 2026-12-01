@@ -316,6 +316,55 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 		"expected label-removal message in logs, got: %s", logOutput)
 }
 
+func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers_SecretUntouched(t *testing.T) {
+	// given — secret has skip-reconciliation label, clientid and tokenurl match the incoming
+	// credentials, but cluster_id differs. This is an unexpected state (cluster_id is KEB-owned
+	// and stable), so the label must NOT be removed and the secret must be left untouched.
+	memoryStorage := storage.NewMemoryStorage()
+	scheme := internal.NewSchemeForTests(t)
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
+
+	operation := fixUpdateOperationWithClusterIDAndCredentials()
+	creds := operation.ProvisioningParameters.ErsContext.SMOperatorCredentials
+	operation.ProvisioningParameters.ErsContext.SMOperatorCredentials.ClientSecret = "rotated-secret"
+
+	existingSecret := &apicorev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      btpmanagercredentials.BtpManagerSecretName,
+			Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+			Labels: map[string]string{
+				btpmanagercredentials.SkipReconciliationLabel: "true",
+			},
+			ResourceVersion: "1",
+		},
+		Data: map[string][]byte{
+			"clientid":     []byte(creds.ClientID),
+			"clientsecret": []byte("old-secret"),
+			"sm_url":       []byte(creds.ServiceManagerURL),
+			"tokenurl":     []byte(creds.URL),
+			"cluster_id":   []byte("unexpected-cluster-id"),
+		},
+	}
+	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existingSecret).Build()
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+
+	// when
+	result, backoff, err := step.Run(operation, fixUpdateLogger())
+
+	// then — no error, no write: label kept and clientsecret unchanged
+	require.NoError(t, err)
+	assert.Zero(t, backoff)
+	secret := &apicorev1.Secret{}
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	assert.Equal(t, []byte("old-secret"), secret.Data["clientsecret"], "clientsecret must NOT be overwritten")
+	assert.Equal(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be kept")
+	assert.Contains(t, result.Description, "user manages this secret")
+}
+
 func TestSyncBTPOperatorCredentialsStep_IncompleteCredsFailsOperation(t *testing.T) {
 	// given — credentials missing ClientID and no existing secret on cluster
 	memoryStorage := storage.NewMemoryStorage()

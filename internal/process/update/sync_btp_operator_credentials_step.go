@@ -89,17 +89,17 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	}
 
 	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
-		if btpmanagercredentials.SecretStableFieldsMatch(current, creds) {
-			// clientID and tokenurl match — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
+		if btpmanagercredentials.SecretStableFieldsMatch(current, creds) && btpmanagercredentials.SecretClusterIDMatches(current, clusterID) {
+			// clientid and tokenurl match and cluster_id is the expected one — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
 			log.Info("sap-btp-manager secret has skip-reconciliation label but stable fields match — removing label and syncing credentials", "runtimeID", operation.RuntimeID)
 			if err := btpmanagercredentials.CreateOrUpdateSecret(k8sClient, desired, log); err != nil {
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
 		} else {
-			// clientID or tokenurl differ — user intentionally manages this secret
-			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — user manages this secret, skipping", "runtimeID", operation.RuntimeID)
-			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
+			// stable fields or cluster_id differ — user intentionally manages this secret, or the secret is unexpected; leave it untouched
+			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields or cluster_id differ — leaving secret untouched, skipping", "runtimeID", operation.RuntimeID)
+			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields or cluster ID differ — user manages this secret", log)
 		}
 	}
 
