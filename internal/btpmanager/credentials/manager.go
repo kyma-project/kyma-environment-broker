@@ -140,9 +140,11 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 				skippedSameClusterIDSameSmURLOtherDiff++
 			case !skipDiff.diffClusterID && !skipDiff.diffSmURL:
 				skippedSameClusterIDSameSMUrl++
-			case skipDiff.diffClusterID:
+			}
+			if skipDiff.diffClusterID {
 				skippedDiffClientId++
-			case skipDiff.diffSmURL:
+			}
+			if skipDiff.diffSmURL {
 				skippedSMUrl++
 			}
 			continue
