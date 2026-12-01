@@ -103,6 +103,7 @@ func (s *Manager) MatchInstance(kymaName string) (*internal.Instance, error) {
 // All fields are only meaningful when the secret carries skip-reconciliation=true.
 type SkipDiff struct {
 	diffClusterID bool
+	diffClientID  bool
 	diffSmURL     bool
 	diffOther     bool // any of clientid, clientsecret, tokenurl differs while cluster_id and sm_url match
 }
@@ -116,6 +117,8 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 
 	updateDone, updateNotDoneDueError, updateNotDoneDueOkState, skippedCount := 0, 0, 0, 0
 	skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff := 0, 0, 0, 0
+	skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl := 0, 0, 0
+	skippedDiffClusterIDSameSmURLSameClientID := 0
 	for _, instance := range instances {
 		time.Sleep(jobReconciliationDelay)
 		updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
@@ -138,6 +141,20 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 			case !skipDiff.diffClusterID && !skipDiff.diffSmURL && skipDiff.diffOther:
 				skippedSameClusterIDSameSmURLOtherDiff++
 			}
+			if !skipDiff.diffClientID && !skipDiff.diffSmURL {
+				skippedSameClientIDSameSMUrl++
+				if skipDiff.diffClusterID {
+					skippedDiffClusterIDSameSmURLSameClientID++
+				}
+			}
+			if skipDiff.diffClientID {
+				skippedDiffClientId++
+			}
+			if skipDiff.diffSmURL {
+				skippedSMUrl++
+			}
+
+			//clusterid different but the same smurl/clientid
 			continue
 		}
 		if updated {
@@ -150,8 +167,9 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 	}
 	s.logger.Info(fmt.Sprintf("runtime-reconciler summary: total %d instances: %d skipped, %d are OK, update was needed (and done with success) for %d instances, errors occurred for %d instances",
 		len(instances), skippedCount, updateNotDoneDueOkState, updateDone, updateNotDoneDueError))
-	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets report: diff cluster_id and same sm_url: %d, diff cluster_id and diff sm_url: %d, same cluster_id and diff sm_url: %d, same cluster_id, same sm_url but one of other diff: %d",
-		skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff))
+	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets report summary: total skipped %d, candidates to remove label (same clientid/sm_url): %d, different ClientID: %d different SMURL: %d",
+		skippedCount, skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl))
+	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets with diff cluster_id but same sm_url and client_id: %d", skippedDiffClusterIDSameSmURLSameClientID))
 	return ReconcileStats{
 		instanceCnt:                   len(instances),
 		updatedCnt:                    updateDone,
@@ -235,6 +253,7 @@ func (s *Manager) ReconcileSecretForInstance(instance *internal.Instance) (bool,
 	if value, ok := currentSecret.Labels[skipReconciliationLabel]; ok && value == "true" {
 		s.logger.Info(fmt.Sprintf("skip reconciliation of sap-btp-manager secret for instance %s", instance.InstanceID))
 		diff := SkipDiff{
+			diffClientID:  string(currentSecret.Data[secretClientId]) != string(futureSecret.Data[secretClientId]),
 			diffClusterID: string(currentSecret.Data[secretClusterId]) != string(futureSecret.Data[secretClusterId]),
 			diffSmURL:     string(currentSecret.Data[secretSmUrl]) != string(futureSecret.Data[secretSmUrl]),
 			diffOther: string(currentSecret.Data[secretClientId]) != string(futureSecret.Data[secretClientId]) ||
