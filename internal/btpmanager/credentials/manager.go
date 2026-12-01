@@ -118,6 +118,7 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 	updateDone, updateNotDoneDueError, updateNotDoneDueOkState, skippedCount := 0, 0, 0, 0
 	skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff := 0, 0, 0, 0
 	skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl := 0, 0, 0
+	skippedDiffClusterIDSameSmURLSameClientID := 0
 	for _, instance := range instances {
 		time.Sleep(jobReconciliationDelay)
 		updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
@@ -142,6 +143,9 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 			}
 			if !skipDiff.diffClientID && !skipDiff.diffSmURL {
 				skippedSameClientIDSameSMUrl++
+				if skipDiff.diffClusterID {
+					skippedDiffClusterIDSameSmURLSameClientID++
+				}
 			}
 			if skipDiff.diffClientID {
 				skippedDiffClientId++
@@ -149,6 +153,8 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 			if skipDiff.diffSmURL {
 				skippedSMUrl++
 			}
+
+			//clusterid different but the same smurl/clientid
 			continue
 		}
 		if updated {
@@ -165,6 +171,7 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 		skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff))
 	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets report summary: total skipped %d, candidates to remove label (same clientid/sm_url): %d, different ClientID: %d different SMURL: %d",
 		skippedCount, skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl))
+	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets with diff cluster_id but same sm_url and client_id: %d", skippedDiffClusterIDSameSmURLSameClientID))
 	return ReconcileStats{
 		instanceCnt:                   len(instances),
 		updatedCnt:                    updateDone,
