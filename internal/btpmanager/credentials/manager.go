@@ -167,8 +167,6 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 	}
 	s.logger.Info(fmt.Sprintf("runtime-reconciler summary: total %d instances: %d skipped, %d are OK, update was needed (and done with success) for %d instances, errors occurred for %d instances",
 		len(instances), skippedCount, updateNotDoneDueOkState, updateDone, updateNotDoneDueError))
-	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets report: diff cluster_id and same sm_url: %d, diff cluster_id and diff sm_url: %d, same cluster_id and diff sm_url: %d, same cluster_id, same sm_url but one of other diff: %d",
-		skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff))
 	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets report summary: total skipped %d, candidates to remove label (same clientid/sm_url): %d, different ClientID: %d different SMURL: %d",
 		skippedCount, skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl))
 	s.logger.Info(fmt.Sprintf("runtime-reconciler skipped secrets with diff cluster_id but same sm_url and client_id: %d", skippedDiffClusterIDSameSmURLSameClientID))
