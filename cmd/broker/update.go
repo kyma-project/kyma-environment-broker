@@ -45,7 +45,7 @@ func NewUpdateProcessingQueue(ctx context.Context, manager *process.StagedManage
 		{
 			stage:     "btp-operator",
 			step:      update.NewSyncBTPOperatorCredentialsStep(db.Operations(), skrK8sClientProvider),
-			condition: update.WhenBTPOperatorCredentialsProvided,
+			condition: update.WhenSMOperatorCredentialsProvided,
 		},
 		{
 			stage: "runtime_resource",

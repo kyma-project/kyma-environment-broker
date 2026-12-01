@@ -90,7 +90,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 
 	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
 		if btpmanagercredentials.SecretStableFieldsMatch(current, creds) {
-			// sm_url and tokenurl match — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
+			// clientID and tokenurl match — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
 			log.Info("sap-btp-manager secret has skip-reconciliation label but stable fields match — removing label and syncing credentials", "runtimeID", operation.RuntimeID)
 			if err := btpmanagercredentials.CreateOrUpdateSecret(k8sClient, desired, log); err != nil {
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)

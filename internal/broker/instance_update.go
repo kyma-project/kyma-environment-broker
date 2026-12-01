@@ -766,6 +766,7 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 
 func (b *UpdateEndpoint) insertActionForSMCredentialsUpdateWhenChanged(currentCreds, previousCreds *internal.ServiceManagerOperatorCredentials, instanceID string, logger *slog.Logger) {
 	if currentCreds == nil {
+		logger.Info(fmt.Sprintf("No new Service Manager credentials found for instance %s.", instanceID))
 		return
 	}
 
