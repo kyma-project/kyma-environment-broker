@@ -524,7 +524,7 @@ jobs:
     name: Upload release report
     needs: [ publish-release ]
     if: ${{ needs.publish-release.result == 'success' }}
-    uses: kyma-project/compliancy/.github/workflows/notify-release-report.yml@main
+    uses: kyma-project/compliancy/.github/workflows/notify-release-report.yml@9004358f37681a4fd7f5bf629fa1a1897ac28bda
     secrets: inherit
     with:
       release_version: ${{ inputs.name }}
