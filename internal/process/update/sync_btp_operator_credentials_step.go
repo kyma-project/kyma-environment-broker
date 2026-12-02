@@ -89,17 +89,28 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	}
 
 	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
-		if btpmanagercredentials.SecretStableFieldsMatch(current, creds) && btpmanagercredentials.SecretClusterIDMatches(current, clusterID) {
+		switch {
+		case btpmanagercredentials.SecretStableFieldsMatch(current, creds) && btpmanagercredentials.SecretClusterIDMatches(current, clusterID):
 			// clientid and tokenurl match and cluster_id is the expected one — label was set only for credential rotation; remove it; only default labels will remain, if user added some labels it will be deleted
 			log.Info("sap-btp-manager secret has skip-reconciliation label but stable fields match — removing label and syncing credentials", "runtimeID", operation.RuntimeID)
 			if err := btpmanagercredentials.CreateOrUpdateSecret(k8sClient, desired, log); err != nil {
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
-		} else {
-			// stable fields or cluster_id differ — user intentionally manages this secret, or the secret is unexpected; leave it untouched
-			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields or cluster_id differ — leaving secret untouched, skipping", "runtimeID", operation.RuntimeID)
-			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields or cluster ID differ — user manages this secret", log)
+			return s.setDescription(operation, "BTP operator secret updated with new credentials, skip-reconciliation label removed", log)
+		case btpmanagercredentials.SecretStableFieldsMatch(current, creds):
+			// clientid and tokenurl match but cluster_id differs (unexpected, out-of-band change) —
+			// rotate the credentials but keep the existing cluster_id and the skip-reconciliation label
+			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields match but cluster_id differs — syncing credentials, keeping cluster_id and label", "runtimeID", operation.RuntimeID)
+			if err := btpmanagercredentials.UpdateSecretCredentialsPreservingClusterIDAndLabels(k8sClient, current, creds, log); err != nil {
+				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
+				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
+			}
+			return s.setDescription(operation, "BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved", log)
+		default:
+			// stable fields differ — user intentionally manages this secret; leave it untouched
+			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — leaving secret untouched, skipping", "runtimeID", operation.RuntimeID)
+			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
 		}
 	}
 

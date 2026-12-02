@@ -297,7 +297,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 
 	// when
-	_, backoff, err := step.Run(operation, logger)
+	result, backoff, err := step.Run(operation, logger)
 
 	// then — label removed and new clientsecret written
 	require.NoError(t, err)
@@ -309,6 +309,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	}, secret))
 	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"], "new clientsecret must be written")
 	assert.NotEqual(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed")
+	assert.Contains(t, result.Description, "skip-reconciliation label removed", "description must record label removal")
 
 	// then — log records that label was removed
 	logOutput := logBuf.String()
@@ -316,10 +317,10 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 		"expected label-removal message in logs, got: %s", logOutput)
 }
 
-func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers_SecretUntouched(t *testing.T) {
+func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers_CredentialsUpdatedLabelAndClusterIDKept(t *testing.T) {
 	// given — secret has skip-reconciliation label, clientid and tokenurl match the incoming
-	// credentials, but cluster_id differs. This is an unexpected state (cluster_id is KEB-owned
-	// and stable), so the label must NOT be removed and the secret must be left untouched.
+	// credentials, but cluster_id differs (unexpected, out-of-band change). The credentials must
+	// be rotated, while the existing cluster_id and the skip-reconciliation label are preserved.
 	memoryStorage := storage.NewMemoryStorage()
 	scheme := internal.NewSchemeForTests(t)
 	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
@@ -352,7 +353,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers
 	// when
 	result, backoff, err := step.Run(operation, fixUpdateLogger())
 
-	// then — no error, no write: label kept and clientsecret unchanged
+	// then — credentials rotated, but cluster_id and label preserved
 	require.NoError(t, err)
 	assert.Zero(t, backoff)
 	secret := &apicorev1.Secret{}
@@ -360,9 +361,13 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers
 		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
 		Name:      btpmanagercredentials.BtpManagerSecretName,
 	}, secret))
-	assert.Equal(t, []byte("old-secret"), secret.Data["clientsecret"], "clientsecret must NOT be overwritten")
+	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"], "clientsecret must be rotated")
+	assert.Equal(t, []byte(creds.ClientID), secret.Data["clientid"], "clientid must match incoming credentials")
+	assert.Equal(t, []byte(creds.ServiceManagerURL), secret.Data["sm_url"], "sm_url must match incoming credentials")
+	assert.Equal(t, []byte(creds.URL), secret.Data["tokenurl"], "tokenurl must match incoming credentials")
+	assert.Equal(t, []byte("unexpected-cluster-id"), secret.Data["cluster_id"], "existing cluster_id must be preserved")
 	assert.Equal(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be kept")
-	assert.Contains(t, result.Description, "user manages this secret")
+	assert.Contains(t, result.Description, "cluster ID and skip-reconciliation label preserved")
 }
 
 func TestSyncBTPOperatorCredentialsStep_IncompleteCredsFailsOperation(t *testing.T) {

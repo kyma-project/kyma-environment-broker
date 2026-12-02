@@ -6451,3 +6451,68 @@ func TestUpdateBTPCredentials_SkipReconciliationLabel_UserManagedSecret_NotTouch
 	assert.Equal(t, "true", secretAfter.Labels[btpmgrcredentials.SkipReconciliationLabel], "skip-reconciliation label must be preserved")
 	assert.Equal(t, []byte("https://user-managed-sm.url"), secretAfter.Data["sm_url"], "user sm_url must be preserved")
 }
+
+func TestUpdateBTPCredentials_SkipReconciliationLabel_ClusterIDDiffers_CredentialsUpdatedLabelAndClusterIDKept(t *testing.T) {
+	// Secret has skip-reconciliation=true, clientid/sm_url/tokenurl match the incoming creds,
+	// but cluster_id was changed out-of-band. KEB rotates the credentials while preserving the
+	// unexpected cluster_id and keeping the skip-reconciliation label.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=361c511f-f939-4621-b228-d0fb79a1fe15&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "initial-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {"name": "testing-cluster", "region": "us-east-1"}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.processKIMProvisioningByOperationID(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// add skip-reconciliation label and change cluster_id out-of-band
+	existingSecret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	existingSecret.Labels[btpmgrcredentials.SkipReconciliationLabel] = "true"
+	existingSecret.Data["cluster_id"] = []byte("unexpected-cluster-id")
+	require.NoError(t, suite.k8sSKR.Update(context.Background(), existingSecret))
+
+	// when — PATCH with same clientid/url/sm_url but rotated clientsecret
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "rotated-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"user_id": "john.smith@email.com"
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — credentials rotated, but cluster_id and label preserved
+	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("rotated-secret"), secretAfter.Data["clientsecret"], "new clientsecret must be written")
+	assert.Equal(t, []byte("unexpected-cluster-id"), secretAfter.Data["cluster_id"], "existing cluster_id must be preserved")
+	assert.Equal(t, "true", secretAfter.Labels[btpmgrcredentials.SkipReconciliationLabel], "skip-reconciliation label must be kept")
+}

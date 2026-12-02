@@ -432,3 +432,30 @@ func CreateOrUpdateSecret(k8sClient client.Client, futureSecret *v1.Secret, log 
 		return nil
 	}
 }
+
+// UpdateSecretCredentialsPreservingClusterIDAndLabels updates only the credential data keys
+// (clientid, clientsecret, sm_url, tokenurl) on the existing secret, leaving cluster_id,
+// labels (including skip-reconciliation) and annotations untouched. It is used when the secret
+// carries the skip-reconciliation label and clientid/tokenurl match, but cluster_id differs:
+// the credentials are rotated while the unexpected cluster_id and the protective label are kept.
+func UpdateSecretCredentialsPreservingClusterIDAndLabels(k8sClient client.Client, existing *v1.Secret, credentials *internal.ServiceManagerOperatorCredentials, log *slog.Logger) error {
+	if existing == nil {
+		return fmt.Errorf("empty secret given")
+	}
+	if credentials == nil {
+		return fmt.Errorf("empty credentials given")
+	}
+	if existing.Data == nil {
+		existing.Data = map[string][]byte{}
+	}
+	existing.Data[secretClientId] = []byte(credentials.ClientID)
+	existing.Data[secretClientSecret] = []byte(credentials.ClientSecret)
+	existing.Data[secretSmUrl] = []byte(credentials.ServiceManagerURL)
+	existing.Data[secretTokenUrl] = []byte(credentials.URL)
+
+	if err := k8sClient.Update(context.Background(), existing); err != nil {
+		return fmt.Errorf("failed to update the credentials in the secret for BTP Manager: %s", err)
+	}
+	log.Info("the credentials in the secret for BTP Manager updated, cluster_id and labels preserved")
+	return nil
+}
