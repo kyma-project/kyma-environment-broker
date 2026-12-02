@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	pkg "github.com/kyma-project/kyma-environment-broker/common/runtime"
 	btpmanagercredentials "github.com/kyma-project/kyma-environment-broker/internal/btpmanager/credentials"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
@@ -25,13 +26,15 @@ const (
 type SyncBTPOperatorCredentialsStep struct {
 	operationManager  *process.OperationManager
 	k8sClientProvider btpmanagercredentials.K8sClientProvider
+	actions           storage.Actions
 }
 
-func NewSyncBTPOperatorCredentialsStep(os storage.Operations, k8sClientProvider btpmanagercredentials.K8sClientProvider) *SyncBTPOperatorCredentialsStep {
+func NewSyncBTPOperatorCredentialsStep(db storage.BrokerStorage, k8sClientProvider btpmanagercredentials.K8sClientProvider) *SyncBTPOperatorCredentialsStep {
 	step := &SyncBTPOperatorCredentialsStep{
 		k8sClientProvider: k8sClientProvider,
+		actions:           db.Actions(),
 	}
-	step.operationManager = process.NewOperationManager(os, step.Name(), kebError.BtpManagerDependency)
+	step.operationManager = process.NewOperationManager(db.Operations(), step.Name(), kebError.BtpManagerDependency)
 	return step
 }
 
@@ -129,7 +132,8 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	return s.setDescription(operation, "BTP operator secret updated with new credentials", log)
 }
 
-// setDescription persists a human-readable outcome description on the operation and returns it.
+// setDescription persists a human-readable outcome description on the operation, records a
+// best-effort audit action describing the outcome, and returns the updated operation.
 func (s *SyncBTPOperatorCredentialsStep) setDescription(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
 	updated, backoff, err := s.operationManager.UpdateOperation(operation, func(op *internal.Operation) {
 		op.Description = description
@@ -137,5 +141,17 @@ func (s *SyncBTPOperatorCredentialsStep) setDescription(operation internal.Opera
 	if err != nil {
 		log.Error("failed to persist step description", "error", err)
 	}
+	// only record the action once the outcome is terminal (no pending retry of the description write)
+	if backoff == 0 {
+		s.recordSyncAction(operation.InstanceID, description, log)
+	}
 	return updated, backoff, nil
+}
+
+// recordSyncAction inserts a best-effort BTP secret sync audit action. A failure to insert is
+// logged but never fails the operation.
+func (s *SyncBTPOperatorCredentialsStep) recordSyncAction(instanceID, message string, log *slog.Logger) {
+	if err := s.actions.InsertAction(pkg.BTPSecretSyncActionType, instanceID, message, "", ""); err != nil {
+		log.Error("failed to insert BTP secret sync action", "instanceID", instanceID, "error", err)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/kyma-project/kyma-environment-broker/internal/kubeconfig"
 	"github.com/pivotal-cf/brokerapi/v12/domain"
 
+	pkg "github.com/kyma-project/kyma-environment-broker/common/runtime"
 	"github.com/kyma-project/kyma-environment-broker/internal"
 	"github.com/kyma-project/kyma-environment-broker/internal/fixture"
 	"github.com/kyma-project/kyma-environment-broker/internal/storage"
@@ -33,7 +34,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretAbsent(t *testing.T) {
 
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	result, backoff, err := step.Run(operation, fixUpdateLogger())
@@ -54,7 +55,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretMatchingNoWrite(t *testing.T) {
 
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// first run creates the secret
 	_, _, err := step.Run(operation, fixUpdateLogger())
@@ -91,7 +92,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretUpdatedOnRotation(t *testing.T) {
 
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// first run creates the secret
 	_, _, err := step.Run(operation, fixUpdateLogger())
@@ -119,7 +120,7 @@ func TestSyncBTPOperatorCredentialsStep_EmptyClusterIDGeneratesAndWrites(t *test
 	operation.InstanceDetails.ServiceManagerClusterID = ""
 	// must persist the operation so UpdateOperation can find it
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	_, backoff, err := step.Run(operation, fixUpdateLogger())
@@ -139,7 +140,7 @@ func TestSyncBTPOperatorCredentialsStep_SKRClientUnavailableRetries(t *testing.T
 	// given
 	memoryStorage := storage.NewMemoryStorage()
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(nil))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(nil))
 
 	// when
 	_, backoff, _ := step.Run(operation, fixUpdateLogger())
@@ -180,7 +181,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretUpdatedOnPartialCredentials(t *tes
 		XSAppName:         "sample-app-name",
 	}
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	_, backoff, err := step.Run(operation, fixUpdateLogger())
@@ -228,7 +229,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_UserManagedSecre
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
 	operation.ProvisioningParameters.ErsContext.SMOperatorCredentials.ClientSecret = "rotated-secret"
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// capture log output
 	var logBuf bytes.Buffer
@@ -257,6 +258,9 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_UserManagedSecre
 		"expected skip-reconciliation label message in logs, got: %s", logOutput)
 	assert.True(t, strings.Contains(logOutput, operation.RuntimeID),
 		"expected runtimeID in skip log, got: %s", logOutput)
+
+	// then — a BTP secret sync action records the skip outcome
+	assertSingleBTPSyncAction(t, memoryStorage, operation.InstanceID, "user manages this secret")
 }
 
 func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *testing.T) {
@@ -290,7 +294,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	}
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existingSecret).Build()
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// capture log output
 	var logBuf bytes.Buffer
@@ -315,6 +319,9 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_RotationOnly(t *
 	logOutput := logBuf.String()
 	assert.True(t, strings.Contains(logOutput, "removing label"),
 		"expected label-removal message in logs, got: %s", logOutput)
+
+	// then — a BTP secret sync action records the rotation outcome
+	assertSingleBTPSyncAction(t, memoryStorage, operation.InstanceID, "skip-reconciliation label removed")
 }
 
 func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers_CredentialsUpdatedLabelAndClusterIDKept(t *testing.T) {
@@ -348,7 +355,7 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers
 	}
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(existingSecret).Build()
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	result, backoff, err := step.Run(operation, fixUpdateLogger())
@@ -368,6 +375,9 @@ func TestSyncBTPOperatorCredentialsStep_SkipReconciliationLabel_ClusterIDDiffers
 	assert.Equal(t, []byte("unexpected-cluster-id"), secret.Data["cluster_id"], "existing cluster_id must be preserved")
 	assert.Equal(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be kept")
 	assert.Contains(t, result.Description, "cluster ID and skip-reconciliation label preserved")
+
+	// then — a BTP secret sync action records the cluster_id-preserving rotation outcome
+	assertSingleBTPSyncAction(t, memoryStorage, operation.InstanceID, "cluster ID and skip-reconciliation label preserved")
 }
 
 func TestSyncBTPOperatorCredentialsStep_IncompleteCredsFailsOperation(t *testing.T) {
@@ -385,7 +395,7 @@ func TestSyncBTPOperatorCredentialsStep_IncompleteCredsFailsOperation(t *testing
 		URL:               "https://token.url",
 	}
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	processedOperation, backoff, _ := step.Run(operation, fixUpdateLogger())
@@ -425,7 +435,7 @@ func TestSyncBTPOperatorCredentialsStep_IncompleteCredsSkipsWhenSecretExists(t *
 		URL:               "https://token.url",
 	}
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
-	step := NewSyncBTPOperatorCredentialsStep(memoryStorage.Operations(), kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
 	result, backoff, err := step.Run(operation, fixUpdateLogger())
@@ -475,4 +485,20 @@ func assertUpdateSecretContent(t *testing.T, k8sClient client.Client, creds *int
 
 func fixUpdateLogger() *slog.Logger {
 	return slog.Default()
+}
+
+// assertSingleBTPSyncAction asserts exactly one BTP secret sync action was recorded for the
+// instance and that its message contains the given substring.
+func assertSingleBTPSyncAction(t *testing.T, st storage.BrokerStorage, instanceID, messageContains string) {
+	t.Helper()
+	actions, err := st.Actions().ListActionsByInstanceID(instanceID)
+	require.NoError(t, err)
+	var syncActions []pkg.Action
+	for _, a := range actions {
+		if a.Type == pkg.BTPSecretSyncActionType {
+			syncActions = append(syncActions, a)
+		}
+	}
+	require.Len(t, syncActions, 1, "expected exactly one BTP secret sync action")
+	assert.Contains(t, syncActions[0].Message, messageContains)
 }
