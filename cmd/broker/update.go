@@ -48,20 +48,24 @@ func NewUpdateProcessingQueue(ctx context.Context, manager *process.StagedManage
 			condition: update.WhenSMOperatorCredentialsProvided,
 		},
 		{
-			stage: "runtime_resource",
-			step:  steps.NewDiscoverAvailableZonesCBStep(db, providerSpec, gardenerClient, factory),
+			stage:     "runtime_resource",
+			step:      steps.NewDiscoverAvailableZonesCBStep(db, providerSpec, gardenerClient, factory),
+			condition: update.ForParametersOrPlanChange,
 		},
 		{
-			stage: "runtime_resource",
-			step:  update.NewUpdateRuntimeStep(db, kcpClient, cfg.UpdateRuntimeResourceDelay, cfg.InfrastructureManager, workersProvider, valuesProvider, cfg.MaxPodsWhitelistedGlobalAccountIds, providerSpec, kcrVolumeProvider, cfg.Broker.AuditLogAccess),
+			stage:     "runtime_resource",
+			step:      update.NewUpdateRuntimeStep(db, kcpClient, cfg.UpdateRuntimeResourceDelay, cfg.InfrastructureManager, workersProvider, valuesProvider, cfg.MaxPodsWhitelistedGlobalAccountIds, providerSpec, kcrVolumeProvider, cfg.Broker.AuditLogAccess),
+			condition: update.ForParametersOrPlanChange,
 		},
 		{
-			stage: "check_runtime_resource",
-			step:  steps.NewCheckRuntimeResourceStep(db.Operations(), kcpClient, internal.RetryTuple{Timeout: cfg.StepTimeouts.CheckRuntimeResourceUpdate, Interval: resourceStateRetryInterval}),
+			stage:     "check_runtime_resource",
+			step:      steps.NewCheckRuntimeResourceStep(db.Operations(), kcpClient, internal.RetryTuple{Timeout: cfg.StepTimeouts.CheckRuntimeResourceUpdate, Interval: resourceStateRetryInterval}),
+			condition: update.ForParametersOrPlanChange,
 		},
 		{
-			stage: "kyma_resource",
-			step:  update.NewUpdateKymaStep(db, kcpClient, config.NewConfigMapConfigProvider(configProvider, cfg.RuntimeConfigurationConfigMapName, config.RuntimeConfigurationRequiredFields)),
+			stage:     "kyma_resource",
+			step:      update.NewUpdateKymaStep(db, kcpClient, config.NewConfigMapConfigProvider(configProvider, cfg.RuntimeConfigurationConfigMapName, config.RuntimeConfigurationRequiredFields)),
+			condition: update.ForParametersOrPlanChange,
 		},
 	}
 

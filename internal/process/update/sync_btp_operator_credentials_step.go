@@ -119,7 +119,8 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 
 	if getErr == nil && btpmanagercredentials.SecretSatisfiesDesired(current, desired) {
 		log.Info("sap-btp-manager secret already up to date — skipping write", "runtimeID", operation.RuntimeID)
-		return s.setDescription(operation, "BTP operator secret already up to date — no write needed", log)
+		// no cluster-side change happened, so do not record an audit action
+		return s.setDescriptionWithoutAction(operation, "BTP operator secret already up to date — no write needed", log)
 	}
 
 	log.Info("writing sap-btp-manager secret to SKR cluster", "runtimeID", operation.RuntimeID, "secretExists", getErr == nil)
@@ -135,6 +136,16 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 // setDescription persists a human-readable outcome description on the operation, records a
 // best-effort audit action describing the outcome, and returns the updated operation.
 func (s *SyncBTPOperatorCredentialsStep) setDescription(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
+	return s.persistOutcome(operation, description, true, log)
+}
+
+// setDescriptionWithoutAction persists the outcome description but records no audit action.
+// Used for no-op outcomes where nothing changed on the cluster.
+func (s *SyncBTPOperatorCredentialsStep) setDescriptionWithoutAction(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
+	return s.persistOutcome(operation, description, false, log)
+}
+
+func (s *SyncBTPOperatorCredentialsStep) persistOutcome(operation internal.Operation, description string, recordAction bool, log *slog.Logger) (internal.Operation, time.Duration, error) {
 	updated, backoff, err := s.operationManager.UpdateOperation(operation, func(op *internal.Operation) {
 		op.Description = description
 	}, log)
@@ -142,7 +153,7 @@ func (s *SyncBTPOperatorCredentialsStep) setDescription(operation internal.Opera
 		log.Error("failed to persist step description", "error", err)
 	}
 	// only record the action once the outcome is terminal (no pending retry of the description write)
-	if backoff == 0 {
+	if recordAction && backoff == 0 {
 		s.recordSyncAction(operation.InstanceID, description, log)
 	}
 	return updated, backoff, nil
