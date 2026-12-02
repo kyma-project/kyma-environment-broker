@@ -5651,6 +5651,283 @@ func TestUpdateBTPCredentials_SecretUpdatedOnSKR(t *testing.T) {
 	assert.NotEmpty(t, secret.Data["cluster_id"])
 }
 
+func TestUpdateBTPCredentials_MinimalOSBPayload_SecretUpdatedOnSKR(t *testing.T) {
+	// OSB spec: on update, only service_id is required. plan_id, globalaccount_id, user_id and
+	// parameters are all optional. This verifies KEB processes a minimal credentials-only PATCH
+	// that carries just service_id and context.sm_operator_credentials.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	// provision with initial credentials
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "7d55d31d-35ae-4438-bf13-6ffdfa107d9f",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {
+				"name": "testing-cluster"
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.processKIMProvisioningByOperationID(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// when — minimal OSB PATCH: only service_id and the rotated credentials, no plan_id, no parameters
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "new-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				}
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — DB instance has the new credentials persisted
+	finalInstance := suite.GetInstance(iid)
+	require.NotNil(t, finalInstance.Parameters.ErsContext.SMOperatorCredentials)
+	assert.Equal(t, "new-secret", finalInstance.Parameters.ErsContext.SMOperatorCredentials.ClientSecret)
+	assert.Equal(t, "cid", finalInstance.Parameters.ErsContext.SMOperatorCredentials.ClientID)
+
+	// then — sap-btp-manager on the SKR cluster has the new credentials
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("new-secret"), secret.Data["clientsecret"])
+	assert.Equal(t, []byte("cid"), secret.Data["clientid"])
+	assert.Equal(t, []byte("https://sm.url"), secret.Data["sm_url"])
+	assert.Equal(t, []byte("https://token.url"), secret.Data["tokenurl"])
+}
+
+// provisionInstanceWithInitialBTPCredentials provisions an instance with a full set of initial
+// sm_operator_credentials and returns its instance ID.
+func provisionInstanceWithInitialBTPCredentials(t *testing.T, suite *BrokerSuiteTest) string {
+	t.Helper()
+	iid := uuid.New().String()
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "7d55d31d-35ae-4438-bf13-6ffdfa107d9f",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {
+				"name": "testing-cluster"
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.processKIMProvisioningByOperationID(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+	return iid
+}
+
+func TestUpdateBTPCredentials_MinimalOSBPayload_PartialRotation_SecretUpdatedFieldsPreserved(t *testing.T) {
+	// Minimal OSB PATCH (service_id + context only, no plan_id/parameters) rotating only clientsecret.
+	// The other credential fields must be preserved from the DB and the Secret updated on the SKR.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientsecret": "rotated-secret"
+				}
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — clientsecret rotated, all other fields preserved on the SKR Secret
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"])
+	assert.Equal(t, []byte("cid"), secret.Data["clientid"], "clientid must be preserved")
+	assert.Equal(t, []byte("https://sm.url"), secret.Data["sm_url"], "sm_url must be preserved")
+	assert.Equal(t, []byte("https://token.url"), secret.Data["tokenurl"], "tokenurl must be preserved")
+}
+
+func TestUpdateBTPCredentials_MinimalOSBPayload_NoChange_SecretNotWritten(t *testing.T) {
+	// Minimal OSB PATCH resending the identical credentials. With syncEmptyUpdateResponseEnabled,
+	// nothing changed, so the broker responds synchronously (HTTP 200) and the Secret is not rewritten.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	secretBefore := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	rvBefore := secretBefore.ResourceVersion
+
+	resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				}
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// then — the Secret on the SKR was not rewritten
+	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, rvBefore, secretAfter.ResourceVersion, "Secret must not be rewritten when nothing changed")
+	assert.Equal(t, []byte("old-secret"), secretAfter.Data["clientsecret"])
+}
+
+func TestUpdateBTPCredentials_MinimalOSBPayload_SkipReconciliationLabel_RotationOnly(t *testing.T) {
+	// Minimal OSB PATCH rotating clientsecret while the Secret carries the skip-reconciliation label
+	// and its stable fields + cluster_id match: KEB removes the label and writes the new credentials.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	existingSecret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	existingSecret.Labels[btpmgrcredentials.SkipReconciliationLabel] = "true"
+	require.NoError(t, suite.k8sSKR.Update(context.Background(), existingSecret))
+
+	resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "rotated-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				}
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — label removed and new clientsecret written
+	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.NotEqual(t, "true", secretAfter.Labels[btpmgrcredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed")
+	assert.Equal(t, []byte("rotated-secret"), secretAfter.Data["clientsecret"], "new clientsecret must be written")
+}
+
+func TestUpdateBTPCredentials_MinimalOSBPayload_EmptyContext_NoChange(t *testing.T) {
+	// Minimal OSB PATCH with service_id and an empty context: no credentials, no parameters.
+	// Nothing changes, so the broker responds synchronously (HTTP 200) and the Secret is untouched.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	secretBefore := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	rvBefore := secretBefore.ResourceVersion
+
+	resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// then — the Secret on the SKR was not touched
+	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, rvBefore, secretAfter.ResourceVersion, "Secret must not be touched by an empty-context update")
+}
+
+func TestUpdateBTPCredentials_MinimalOSBPayload_CredentialsAndParameters(t *testing.T) {
+	// Minimal OSB PATCH (service_id only, no plan_id/user_id) carrying both rotated credentials
+	// and a parameters change. Both are processed: the Secret is synced and the parameter is applied.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	// provision on the AWS plan so machineType is a valid parameter
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=361c511f-f939-4621-b228-d0fb79a1fe15&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {"name": "testing-cluster", "region": "us-east-1"}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.processKIMProvisioningByOperationID(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// when — minimal OSB PATCH with both rotated credentials and a machineType change
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "new-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				}
+			},
+			"parameters": {"machineType": "m5.2xlarge"}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — credentials synced on the SKR Secret
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("new-secret"), secret.Data["clientsecret"])
+	assert.Equal(t, []byte("cid"), secret.Data["clientid"])
+
+	// then — the parameter change is persisted on the instance
+	finalInstance := suite.GetInstance(iid)
+	require.NotNil(t, finalInstance.Parameters.ErsContext.SMOperatorCredentials)
+	assert.Equal(t, "new-secret", finalInstance.Parameters.ErsContext.SMOperatorCredentials.ClientSecret)
+	assert.Equal(t, "m5.2xlarge", *finalInstance.Parameters.Parameters.MachineType)
+}
+
 func TestUpdateBTPCredentials_NoWriteWhenUnchanged(t *testing.T) {
 	// given
 	suite := NewBrokerSuiteTest(t)
