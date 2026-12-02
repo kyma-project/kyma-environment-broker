@@ -221,6 +221,10 @@ func (b *UpdateEndpoint) update(ctx context.Context, instanceID string, details 
 
 	if b.processingEnabled {
 		previousInstance := *instance
+		if instance.Parameters.ErsContext.SMOperatorCredentials != nil {
+			credsCopy := *instance.Parameters.ErsContext.SMOperatorCredentials
+			previousInstance.Parameters.ErsContext.SMOperatorCredentials = &credsCopy
+		}
 		instance, suspendStatusChange, err := b.processContext(instance, details, lastProvisioningOperation, logger)
 		if err != nil {
 			return domain.UpdateServiceSpec{}, err
@@ -709,6 +713,13 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	// todo: remove the code below when we are sure the ERSContext contains required values.
 	// This code is done because the PATCH request contains only some of fields and that requests made the ERS context empty in the past.
 	existingSMOperatorCredentials := instance.Parameters.ErsContext.SMOperatorCredentials
+	// snapshot the previous credentials by value before the merge below mutates them in place,
+	// so the change detection can compare the new values against the real previous ones
+	var previousSMOperatorCredentials *internal.ServiceManagerOperatorCredentials
+	if existingSMOperatorCredentials != nil {
+		credsCopy := *existingSMOperatorCredentials
+		previousSMOperatorCredentials = &credsCopy
+	}
 	instance.Parameters.ErsContext = lastProvisioningOperation.ProvisioningParameters.ErsContext
 	// but do not change existing SM operator credentials
 	instance.Parameters.ErsContext.SMOperatorCredentials = existingSMOperatorCredentials
@@ -731,6 +742,7 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	}
 
 	needUpdateCustomResources := b.handleSubaccountMoveRequest(instance, ersContext, logger)
+	b.insertActionForSMCredentialsUpdateWhenChanged(instance.Parameters.ErsContext.SMOperatorCredentials, previousSMOperatorCredentials, instance.InstanceID, logger)
 
 	newInstance, err := b.instanceStorage.Update(*instance)
 	if err != nil {
@@ -750,6 +762,51 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	}
 
 	return newInstance, changed, nil
+}
+
+func (b *UpdateEndpoint) insertActionForSMCredentialsUpdateWhenChanged(currentCreds, previousCreds *internal.ServiceManagerOperatorCredentials, instanceID string, logger *slog.Logger) {
+	if currentCreds == nil {
+		logger.Info(fmt.Sprintf("No new Service Manager credentials found for instance %s.", instanceID))
+		return
+	}
+
+	if previousCreds == nil {
+		logger.Info(fmt.Sprintf("No previous Service Manager credentials found for instance %s.", instanceID))
+		return
+	}
+	// Only create an action for SM credentials update if there are changes in the credentials
+	fieldsChanged := []string{}
+	if previousCreds.ClientID != currentCreds.ClientID {
+		fieldsChanged = append(fieldsChanged, "ClientID")
+	}
+	if previousCreds.ClientSecret != currentCreds.ClientSecret {
+		fieldsChanged = append(fieldsChanged, "ClientSecret")
+	}
+	if previousCreds.ServiceManagerURL != currentCreds.ServiceManagerURL {
+		fieldsChanged = append(fieldsChanged, "ServiceManagerURL")
+	}
+	if previousCreds.URL != currentCreds.URL {
+		fieldsChanged = append(fieldsChanged, "URL")
+	}
+	if previousCreds.XSAppName != currentCreds.XSAppName {
+		fieldsChanged = append(fieldsChanged, "XSAppName")
+	}
+
+	if len(fieldsChanged) != 0 {
+		message := fmt.Sprintf("Service Manager credentials updated for instance %s. Fields changed: %v", instanceID, fieldsChanged)
+		if err := b.actionStorage.InsertAction(
+			pkg.SMCredentialsUpdateActionType,
+			instanceID,
+			message,
+			"",
+			"",
+		); err != nil {
+			logger.Error(fmt.Sprintf("while inserting action %q with message %s for instance ID %s: %v", pkg.SMCredentialsUpdateActionType, message, instanceID, err))
+		}
+	} else {
+		logger.Info(fmt.Sprintf("No Service Manager credentials changed for instance %s.", instanceID))
+	}
+
 }
 
 func (b *UpdateEndpoint) handleSubaccountMoveRequest(instance *internal.Instance, ersContext internal.ERSContext, logger *slog.Logger) bool {

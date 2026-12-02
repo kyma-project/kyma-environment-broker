@@ -11,6 +11,9 @@ which periodically loops over all instances from the KEB database. Each instance
 The Job checks if the Secret on the Kyma runtime matches the credentials from the KEB database.
 
 > ### Note:
+> The Job is the periodic safety net. When credentials change through an update request, the Secret is synchronized immediately by the update operation. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
+
+> ### Note:
 > If you modify or delete the `sap-btp-manager` Secret, it is reverted to its previous settings or regenerated within 24 hours. However, if the Secret is labeled with `kyma-project.io/skip-reconciliation: "true"`, the Job skips reconciliation for this Secret.
 > To revert the Secret to its default state (stored in the KEB database), restart Runtime Reconciler, for example, by scaling down the deployment to `0` and then back to `1`.
 

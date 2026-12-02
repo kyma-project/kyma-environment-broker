@@ -393,8 +393,10 @@ type BindingDTO struct {
 type ActionType string
 
 const (
-	PlanUpdateActionType         ActionType = "plan_update"
-	SubaccountMovementActionType ActionType = "subaccount_movement"
+	PlanUpdateActionType          ActionType = "plan_update"
+	SubaccountMovementActionType  ActionType = "subaccount_movement"
+	SMCredentialsUpdateActionType ActionType = "sm_credentials_update"
+	BTPSecretSyncActionType       ActionType = "btp_secret_sync"
 )
 
 type Action struct {
