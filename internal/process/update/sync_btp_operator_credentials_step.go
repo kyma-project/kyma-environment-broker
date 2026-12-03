@@ -85,7 +85,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		if getErr == nil {
 			// Existing secret on the cluster is still valid — skip rather than fail permanently.
 			log.Info("credentials are incomplete but existing secret is present — skipping write", "runtimeID", operation.RuntimeID, "error", credsErr)
-			return s.setDescription(operation, "BTP operator secret not updated: incomplete credentials but existing secret preserved", log)
+			return s.recordedOutcome(operation, "BTP operator secret not updated: incomplete credentials but existing secret preserved", log)
 		}
 		log.Error("credentials are incomplete and no existing secret to fall back on", "error", credsErr)
 		return s.operationManager.OperationFailed(operation, "credentials are incomplete", credsErr, log)
@@ -100,7 +100,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
-			return s.setDescription(operation, "BTP operator secret updated with new credentials, skip-reconciliation label removed", log)
+			return s.recordedOutcome(operation, "BTP operator secret updated with new credentials, skip-reconciliation label removed", log)
 		case btpmanagercredentials.SecretStableFieldsMatch(current, creds):
 			// clientid and tokenurl match but cluster_id differs (unexpected, out-of-band change) —
 			// rotate the credentials but keep the existing cluster_id and the skip-reconciliation label
@@ -109,18 +109,18 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
-			return s.setDescription(operation, "BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved", log)
+			return s.recordedOutcome(operation, "BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved", log)
 		default:
 			// stable fields differ — user intentionally manages this secret; leave it untouched
 			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — leaving secret untouched, skipping", "runtimeID", operation.RuntimeID)
-			return s.setDescription(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
+			return s.recordedOutcome(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
 		}
 	}
 
 	if getErr == nil && btpmanagercredentials.SecretSatisfiesDesired(current, desired) {
 		log.Info("sap-btp-manager secret already up to date — skipping write", "runtimeID", operation.RuntimeID)
 		// no cluster-side change happened, so do not record an audit action
-		return s.setDescriptionWithoutAction(operation, "BTP operator secret already up to date — no write needed", log)
+		return s.silentOutcome(operation, "BTP operator secret already up to date — no write needed", log)
 	}
 
 	log.Info("writing sap-btp-manager secret to SKR cluster", "runtimeID", operation.RuntimeID, "secretExists", getErr == nil)
@@ -130,33 +130,36 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	}
 
 	log.Info("sap-btp-manager secret synced successfully", "runtimeID", operation.RuntimeID)
-	return s.setDescription(operation, "BTP operator secret updated with new credentials", log)
+	return s.recordedOutcome(operation, "BTP operator secret updated with new credentials", log)
 }
 
-// setDescription persists a human-readable outcome description on the operation, records a
-// best-effort audit action describing the outcome, and returns the updated operation.
-func (s *SyncBTPOperatorCredentialsStep) setDescription(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
-	return s.persistOutcome(operation, description, true, log)
+// recordedOutcome persists the outcome description on the operation and, once the description is
+// persisted successfully, records a best-effort BTP secret sync audit action. Used for outcomes
+// that changed the Secret in the SKR cluster or deliberately skipped a user-managed Secret.
+func (s *SyncBTPOperatorCredentialsStep) recordedOutcome(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
+	updated, backoff, err := s.persistDescription(operation, description, log)
+	if err == nil {
+		s.recordSyncAction(operation.InstanceID, description, log)
+	}
+	return updated, backoff, err
 }
 
-// setDescriptionWithoutAction persists the outcome description but records no audit action.
-// Used for no-op outcomes where nothing changed on the cluster.
-func (s *SyncBTPOperatorCredentialsStep) setDescriptionWithoutAction(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
-	return s.persistOutcome(operation, description, false, log)
+// silentOutcome persists the outcome description without recording an audit action. Used for no-op
+// outcomes where nothing changed in the SKR cluster.
+func (s *SyncBTPOperatorCredentialsStep) silentOutcome(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
+	return s.persistDescription(operation, description, log)
 }
 
-func (s *SyncBTPOperatorCredentialsStep) persistOutcome(operation internal.Operation, description string, recordAction bool, log *slog.Logger) (internal.Operation, time.Duration, error) {
+// persistDescription writes the outcome description onto the operation. On a persist error it logs
+// and returns the error together with the retry backoff so the step is retried.
+func (s *SyncBTPOperatorCredentialsStep) persistDescription(operation internal.Operation, description string, log *slog.Logger) (internal.Operation, time.Duration, error) {
 	updated, backoff, err := s.operationManager.UpdateOperation(operation, func(op *internal.Operation) {
 		op.Description = description
 	}, log)
 	if err != nil {
 		log.Error("failed to persist operation description", "error", err)
 	}
-	// only record the action once the outcome is terminal (no pending retry of the description write)
-	if recordAction && backoff == 0 {
-		s.recordSyncAction(operation.InstanceID, description, log)
-	}
-	return updated, backoff, nil
+	return updated, backoff, err
 }
 
 // recordSyncAction inserts a best-effort BTP secret sync audit action. A failure to insert is
