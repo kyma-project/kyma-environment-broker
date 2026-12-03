@@ -6793,3 +6793,58 @@ func TestUpdateBTPCredentials_SkipReconciliationLabel_ClusterIDDiffers_Credentia
 	assert.Equal(t, []byte("unexpected-cluster-id"), secretAfter.Data["cluster_id"], "existing cluster_id must be preserved")
 	assert.Equal(t, "true", secretAfter.Labels[btpmgrcredentials.SkipReconciliationLabel], "skip-reconciliation label must be kept")
 }
+
+func TestUpdateBTPCredentials_ParametersOnlyUpdate_SkipReconciliationLabelPreserved(t *testing.T) {
+	// A parameters-only PATCH (no sm_operator_credentials in the request) must NOT run the BTP
+	// credentials sync step, even though the instance has inherited credentials. The step would
+	// otherwise strip a user's skip-reconciliation label. The step is gated on the request-level
+	// RequestedBTPCredentialsUpdate flag, so a parameters-only update leaves the Secret untouched.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=361c511f-f939-4621-b228-d0fb79a1fe15&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "initial-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {"name": "testing-cluster", "region": "us-east-1"}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.processKIMProvisioningByOperationID(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// user sets the skip-reconciliation label on the Secret
+	existingSecret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	existingSecret.Labels[btpmgrcredentials.SkipReconciliationLabel] = "true"
+	require.NoError(t, suite.k8sSKR.Update(context.Background(), existingSecret))
+
+	// when — parameters-only PATCH, no credentials in the request context
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {},
+			"parameters": {"machineType": "m5.2xlarge"}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
+
+	// then — the BTP sync step did not run: label preserved and credentials untouched
+	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, "true", secretAfter.Labels[btpmgrcredentials.SkipReconciliationLabel], "skip-reconciliation label must be preserved on a parameters-only update")
+	assert.Equal(t, []byte("initial-secret"), secretAfter.Data["clientsecret"], "credentials must not be rewritten on a parameters-only update")
+}

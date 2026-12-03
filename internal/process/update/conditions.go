@@ -7,8 +7,11 @@ import (
 	"github.com/kyma-project/kyma-environment-broker/internal"
 )
 
+// WhenSMOperatorCredentialsProvided reports whether the update request itself supplied
+// sm_operator_credentials. It gates on the request-level flag rather than the credentials
+// inherited from the stored context, so a parameters-only update does not run the sync step.
 func WhenSMOperatorCredentialsProvided(op internal.Operation) bool {
-	return op.ProvisioningParameters.ErsContext.SMOperatorCredentials != nil
+	return op.RequestedBTPCredentialsUpdate
 }
 
 // ForParametersOrPlanChange runs a step only when the update changes runtime parameters, the plan,

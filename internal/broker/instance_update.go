@@ -353,6 +353,9 @@ func (b *UpdateEndpoint) processUpdateParameters(ctx context.Context, previousIn
 	operation := internal.NewUpdateOperation(operationID, instance, params)
 	operation.ProviderValues = &providerValues
 	operation.RawParameters = details.RawParameters
+	// gate the BTP credentials sync step on whether this request actually supplied credentials,
+	// not on the credentials inherited from the stored context
+	operation.RequestedBTPCredentialsUpdate = ersContext.SMOperatorCredentials != nil
 
 	if err := operation.ProvisioningParameters.Parameters.AutoScalerParameters.Validate(providerValues.DefaultAutoScalerMin, providerValues.DefaultAutoScalerMax); err != nil {
 		logger.Error(fmt.Sprintf("invalid autoscaler parameters: %s", err.Error()))
