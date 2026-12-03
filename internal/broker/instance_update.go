@@ -745,13 +745,17 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	}
 
 	needUpdateCustomResources := b.handleSubaccountMoveRequest(instance, ersContext, logger)
-	b.insertActionForSMCredentialsUpdateWhenChanged(instance.Parameters.ErsContext.SMOperatorCredentials, previousSMOperatorCredentials, instance.InstanceID, logger)
 
 	newInstance, err := b.instanceStorage.Update(*instance)
 	if err != nil {
 		logger.Error(fmt.Sprintf("instance updated failed: %s", err.Error()))
 		return nil, changed, err
-	} else if b.updateCustomResourcesLabelsOnAccountMove && needUpdateCustomResources {
+	}
+	// record the credentials-update action only after the change is persisted, so a failed or
+	// conflicting Update does not leave a false audit record (and is not duplicated on retry)
+	b.insertActionForSMCredentialsUpdateWhenChanged(newInstance.Parameters.ErsContext.SMOperatorCredentials, previousSMOperatorCredentials, newInstance.InstanceID, logger)
+
+	if b.updateCustomResourcesLabelsOnAccountMove && needUpdateCustomResources {
 		logger.Info("updating labels on related CRs")
 		// update labels on related CRs, but only if account movement was successfully persisted and kept in database
 		labeler := NewLabeler(b.kcpClient)
