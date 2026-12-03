@@ -23,6 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const updateRequestPathFormat = "oauth/v2/service_instances/%s?accepts_incomplete=true"
@@ -6849,11 +6851,10 @@ func TestUpdateBTPCredentials_ParametersOnlyUpdate_SkipReconciliationLabelPreser
 	assert.Equal(t, []byte("initial-secret"), secretAfter.Data["clientsecret"], "credentials must not be rewritten on a parameters-only update")
 }
 
-func TestUpdateBTPCredentials_ClusterIDStableAcrossUpdatesStartingWithoutCredentials(t *testing.T) {
-	// Instance provisioned WITHOUT sm_operator_credentials, so its ServiceManagerClusterID starts
-	// empty. The first credentials update generates and persists the cluster ID on the operation;
-	// because InstanceDetails is derived from the last operation, the second update reuses the same
-	// cluster ID rather than generating a new one, and the instance exposes it.
+func TestUpdateBTPCredentials_ProvisionedWithoutCredentials_UpdateDoesNotWriteSecret(t *testing.T) {
+	// Instance provisioned WITHOUT sm_operator_credentials has no ServiceManagerClusterID. KEB does
+	// not start managing the sap-btp-manager secret on update: a later credentials update succeeds
+	// but writes no secret and generates no cluster ID.
 	suite := NewBrokerSuiteTest(t)
 	defer suite.TearDown()
 	iid := uuid.New().String()
@@ -6877,9 +6878,9 @@ func TestUpdateBTPCredentials_ClusterIDStableAcrossUpdatesStartingWithoutCredent
 	suite.WaitForOperationState(opID, domain.Succeeded)
 
 	// cluster ID starts empty
-	assert.Empty(t, suite.GetInstance(iid).InstanceDetails.ServiceManagerClusterID, "cluster ID must be empty before any credentials update")
+	assert.Empty(t, suite.GetInstance(iid).InstanceDetails.ServiceManagerClusterID, "cluster ID must be empty when provisioned without credentials")
 
-	// first credentials update — generates the cluster ID
+	// credentials update
 	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
 		`{
 			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
@@ -6894,33 +6895,15 @@ func TestUpdateBTPCredentials_ClusterIDStableAcrossUpdatesStartingWithoutCredent
 		}`)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
-	update1OpID := suite.DecodeOperationID(resp)
-	suite.WaitForOperationState(update1OpID, domain.Succeeded)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
 
-	clusterIDAfterFirst := suite.GetInstance(iid).InstanceDetails.ServiceManagerClusterID
-	require.NotEmpty(t, clusterIDAfterFirst, "cluster ID must be generated and visible on the instance after the first update")
-
-	// second credentials update — must reuse the same cluster ID, not generate a new one
-	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
-		`{
-			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
-			"context": {
-				"sm_operator_credentials": {
-					"clientid": "cid",
-					"clientsecret": "secret-v2",
-					"url": "https://token.url",
-					"sm_url": "https://sm.url"
-				}
-			}
-		}`)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
-	update2OpID := suite.DecodeOperationID(resp)
-	suite.WaitForOperationState(update2OpID, domain.Succeeded)
-
-	// then — same cluster ID, reflected on the instance and in the SKR Secret
-	assert.Equal(t, clusterIDAfterFirst, suite.GetInstance(iid).InstanceDetails.ServiceManagerClusterID, "cluster ID must be stable across updates")
-	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
-	assert.Equal(t, []byte(clusterIDAfterFirst), secret.Data["cluster_id"], "SKR Secret must carry the same cluster ID")
-	assert.Equal(t, []byte("secret-v2"), secret.Data["clientsecret"], "second rotation must be written")
+	// then — no cluster ID generated and no secret written
+	assert.Empty(t, suite.GetInstance(iid).InstanceDetails.ServiceManagerClusterID, "update must not generate a cluster ID")
+	secret := &corev1.Secret{}
+	getErr := suite.k8sSKR.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmgrcredentials.BtpManagerSecretNamespace,
+		Name:      btpmgrcredentials.BtpManagerSecretName,
+	}, secret)
+	assert.True(t, apierrors.IsNotFound(getErr), "no sap-btp-manager secret must be written for an instance provisioned without credentials")
 }

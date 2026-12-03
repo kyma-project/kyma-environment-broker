@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
 	pkg "github.com/kyma-project/kyma-environment-broker/common/runtime"
 	btpmanagercredentials "github.com/kyma-project/kyma-environment-broker/internal/btpmanager/credentials"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -45,18 +44,11 @@ func (s *SyncBTPOperatorCredentialsStep) Name() string {
 func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *slog.Logger) (internal.Operation, time.Duration, error) {
 	clusterID := operation.InstanceDetails.ServiceManagerClusterID
 	if clusterID == "" {
-		clusterID = uuid.NewString()
-		updatedOperation, backoff, err := s.operationManager.UpdateOperation(operation, func(op *internal.Operation) {
-			op.InstanceDetails.ServiceManagerClusterID = clusterID
-		}, log)
-		if err != nil {
-			log.Error("failed to update operation", "error", err)
-		}
-		if backoff != 0 {
-			log.Error("cannot save cluster ID")
-			return updatedOperation, backoff, nil
-		}
-		operation = updatedOperation
+		// The cluster ID is generated during provisioning only when the instance was provisioned
+		// with SM credentials. An empty cluster ID here means the instance had no credentials at
+		// provisioning, so KEB does not start managing the sap-btp-manager secret on update.
+		log.Info("no cluster ID on the instance — instance was provisioned without SM credentials, skipping secret sync", "runtimeID", operation.RuntimeID)
+		return s.silentOutcome(operation, "BTP operator secret not updated: instance was provisioned without SM credentials", log)
 	}
 
 	log.Info("syncing sap-btp-manager secret", "runtimeID", operation.RuntimeID, "clusterID", clusterID)
@@ -123,6 +115,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		return s.silentOutcome(operation, "BTP operator secret already up to date — no write needed", log)
 	}
 
+	// when we reach this point, either the secret does not exist or it does not satisfy the desired state
 	log.Info("writing sap-btp-manager secret to SKR cluster", "runtimeID", operation.RuntimeID, "secretExists", getErr == nil)
 	if err := btpmanagercredentials.CreateOrUpdateSecret(k8sClient, desired, log); err != nil {
 		log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)

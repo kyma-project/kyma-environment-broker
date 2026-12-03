@@ -17,6 +17,7 @@ import (
 	"github.com/kyma-project/kyma-environment-broker/internal/storage"
 	apicorev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -109,8 +110,8 @@ func TestSyncBTPOperatorCredentialsStep_SecretUpdatedOnRotation(t *testing.T) {
 	assert.Equal(t, "BTP operator secret updated with new credentials", result.Description)
 }
 
-func TestSyncBTPOperatorCredentialsStep_EmptyClusterIDGeneratesAndWrites(t *testing.T) {
-	// given
+func TestSyncBTPOperatorCredentialsStep_EmptyClusterIDSkipsWrite(t *testing.T) {
+	// given — no cluster ID means the instance was provisioned without SM credentials
 	memoryStorage := storage.NewMemoryStorage()
 	scheme := internal.NewSchemeForTests(t)
 	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
@@ -118,22 +119,22 @@ func TestSyncBTPOperatorCredentialsStep_EmptyClusterIDGeneratesAndWrites(t *test
 
 	operation := fixUpdateOperationWithClusterIDAndCredentials()
 	operation.InstanceDetails.ServiceManagerClusterID = ""
-	// must persist the operation so UpdateOperation can find it
 	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
 	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
 
 	// when
-	_, backoff, err := step.Run(operation, fixUpdateLogger())
+	result, backoff, err := step.Run(operation, fixUpdateLogger())
 
-	// then — cluster ID generated, secret written
+	// then — no secret written, operation succeeds with a skip description
 	require.NoError(t, err)
 	assert.Zero(t, backoff)
+	assert.Contains(t, result.Description, "provisioned without SM credentials")
 	secret := &apicorev1.Secret{}
-	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+	getErr := k8sClient.Get(context.Background(), client.ObjectKey{
 		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
 		Name:      btpmanagercredentials.BtpManagerSecretName,
-	}, secret))
-	assert.NotEmpty(t, secret.Data["cluster_id"])
+	}, secret)
+	assert.True(t, apierrors.IsNotFound(getErr), "no secret must be created when the instance has no cluster ID")
 }
 
 func TestSyncBTPOperatorCredentialsStep_SKRClientUnavailableRetries(t *testing.T) {
