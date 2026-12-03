@@ -717,7 +717,7 @@ func (b *UpdateEndpoint) processContext(instance *internal.Instance, details dom
 	// This code is done because the PATCH request contains only some of fields and that requests made the ERS context empty in the past.
 	existingSMOperatorCredentials := instance.Parameters.ErsContext.SMOperatorCredentials
 	// snapshot the previous credentials by value before the merge below mutates them in place,
-	// so the change detection can compare the new values against the real previous ones
+	// so the change detection can compare the new values against the previous ones
 	var previousSMOperatorCredentials *internal.ServiceManagerOperatorCredentials
 	if existingSMOperatorCredentials != nil {
 		credsCopy := *existingSMOperatorCredentials

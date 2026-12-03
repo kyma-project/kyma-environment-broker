@@ -79,16 +79,16 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	}
 
 	creds := operation.ProvisioningParameters.ErsContext.SMOperatorCredentials
-	desired, err := btpmanagercredentials.PrepareSecret(creds, clusterID)
+	desired, credsErr := btpmanagercredentials.PrepareSecret(creds, clusterID)
 
-	if err != nil {
+	if credsErr != nil {
 		if getErr == nil {
 			// Existing secret on the cluster is still valid — skip rather than fail permanently.
-			log.Info("credentials are incomplete but existing secret is present — skipping write", "runtimeID", operation.RuntimeID, "error", err)
+			log.Info("credentials are incomplete but existing secret is present — skipping write", "runtimeID", operation.RuntimeID, "error", credsErr)
 			return s.setDescription(operation, "BTP operator secret not updated: incomplete credentials but existing secret preserved", log)
 		}
-		log.Error("credentials are incomplete and no existing secret to fall back on", "error", err)
-		return s.operationManager.OperationFailed(operation, "credentials are incomplete", err, log)
+		log.Error("credentials are incomplete and no existing secret to fall back on", "error", credsErr)
+		return s.operationManager.OperationFailed(operation, "credentials are incomplete", credsErr, log)
 	}
 
 	if getErr == nil && current.Labels[btpmanagercredentials.SkipReconciliationLabel] == "true" {
@@ -150,7 +150,7 @@ func (s *SyncBTPOperatorCredentialsStep) persistOutcome(operation internal.Opera
 		op.Description = description
 	}, log)
 	if err != nil {
-		log.Error("failed to persist step description", "error", err)
+		log.Error("failed to persist operation description", "error", err)
 	}
 	// only record the action once the outcome is terminal (no pending retry of the description write)
 	if recordAction && backoff == 0 {
