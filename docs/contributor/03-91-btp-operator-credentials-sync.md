@@ -23,16 +23,14 @@ Because the presence of `sm_operator_credentials` in the context marks the reque
 
 ## How the Synchronization Works
 
-The step reads the `sap-btp-manager` Secret from the SKR cluster and decides what to do based on the Secret's presence, its current contents, and the incoming credentials.
+The step reads the `sap-btp-manager` Secret from the SKR cluster and reconciles it against the credentials carried by the operation. The table below applies to a Secret **without** the `kyma-project.io/skip-reconciliation` label; a labeled Secret is handled by the [skip-reconciliation logic](#the-kyma-projectioskip-reconciliation-label) instead.
 
-| Situation | Outcome |
-|-----------|---------|
-| No `cluster_id` on the operation yet | A new `cluster_id` is generated and persisted on the operation before syncing. |
-| Secret absent in the SKR cluster | The Secret (and the `kyma-system` namespace, if needed) is created. |
-| Secret present and already matches the desired credentials | No write — the Secret is already up to date. |
-| Secret present but credentials differ | The Secret is updated with the new credentials. |
-| Incoming credentials incomplete (missing `clientid`, `clientsecret`, `sm_url`, or `url`) **and** a Secret already exists | No write — the existing valid Secret is preserved. |
-| Incoming credentials incomplete **and** no Secret exists | The operation fails — there is nothing valid to write and nothing to fall back on. |
+| Condition | Action | Rationale |
+|-----------|--------|-----------|
+| Secret present but its data differs from the credentials | The Secret is updated with the credentials. | This is the credential-rotation case: the credentials are written to the SKR cluster. |
+| Secret absent in the SKR cluster | The Secret (and the `kyma-system` namespace, if needed) is created. | The SKR cluster has no Secret yet, so KEB creates it from the credentials. |
+| Secret present and already equal to the credentials | No write. | The Secret already holds the credentials; writing would be a no-op. |
+| Request provides only some credential fields (partial update) | Only the provided fields are written; the other fields keep their stored values. | Supports partial credential rotation, where typically only `clientsecret` changes. |
 
 Transient errors (runtime client unavailable, failed read or write) cause the step to retry rather than fail immediately. The step retries for a bounded period, after which the operation either succeeds or fails.
 
@@ -53,4 +51,11 @@ When the Secret carries the label, the step takes one of three branches:
 
 ## Audit Actions
 
-For every outcome that writes or deliberately skips the Secret, the step records a `BTPSecretSync` audit action describing what happened in the SKR cluster. This is separate from the `SMCredentialsUpdate` action recorded when the credentials change in the KEB database, so the audit trail distinguishes "credentials changed in the database" from "Secret synchronized in the SKR cluster." See [Actions Recording](03-90-actions-recording.md).
+Two separate audit actions record the credential lifecycle. Both store the detail in the action message; neither uses the `oldValue`/`newValue` fields (they are empty).
+
+| Action | When it is recorded | What the message contains |
+|--------|---------------------|---------------------------|
+| `SMCredentialsUpdate` | Synchronously in the update endpoint, after the instance is persisted with changed `sm_operator_credentials`. | The names of the credential fields that changed (for example, `ClientSecret`). |
+| `BTPSecretSync` | By the sync step, for each outcome that writes the Secret or deliberately skips a user-managed Secret. It is not recorded for the no-op "already up to date" outcome. | The outcome applied to the `sap-btp-manager` Secret in the SKR cluster. |
+
+Recording both lets the audit trail distinguish "credentials changed in the KEB database" (`SMCredentialsUpdate`) from "Secret reconciled in the SKR cluster" (`BTPSecretSync`). See [Actions Recording](03-90-actions-recording.md).

@@ -14,5 +14,61 @@ Actions are stored in persistent storage and are not deleted even when a runtime
 |:-----------------------------:|--------------------------------------------------------------------------------------------------------------------------|
 |      `SubaccountMovement`     | Represents the reassignment of a Kyma runtime to a different global account. See [Subaccount Movement](03-75-subaccount-movement.md). |
 |          `PlanUpdate`         | Indicates a change in the service plan for a Kyma runtime. See [Service Plan Updates](03-83-plan-updates.md).                          |
-| `SMCredentialsUpdate`         | Records an update to the Service Manager operator credentials (`sm_operator_credentials`) for a Kyma runtime. The `oldValue` and `newValue` fields contain the previous and new OAuth2 client IDs. |
-| `BTPSecretSync`               | Records the outcome of synchronizing the `sap-btp-manager` Secret on the runtime during an update operation (write or deliberate skip). See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
+| `SMCredentialsUpdate`         | Records a change to the Service Manager operator credentials (`sm_operator_credentials`) for a Kyma runtime. The message lists the credential fields that changed; `oldValue` and `newValue` are not used. |
+| `BTPSecretSync`               | Records the outcome of reconciling the `sap-btp-manager` Secret in the SKR cluster during an update operation. Recorded for each write or deliberate skip of a user-managed Secret, but not for the no-op "already up to date" outcome; `oldValue` and `newValue` are not used. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
+
+## Examples
+
+Actions for an instance are returned by the `/runtimes` endpoint with the `actions=true` query parameter. Each action includes an ID, type, instance ID, message, optional `oldValue`/`newValue`, and a creation timestamp.
+
+A plan upgrade records the old and new plan IDs in `oldValue`/`newValue`:
+
+```json
+{
+  "type": "plan_update",
+  "instanceID": "a1b2c3d4-0000-1111-2222-333344445555",
+  "message": "Plan updated from aws (PlanID: 361c511f-f939-4621-b228-d0fb79a1fe15) to build-runtime-aws (PlanID: 6aae0ff3-89f7-4f12-86de-51466145422e).",
+  "oldValue": "361c511f-f939-4621-b228-d0fb79a1fe15",
+  "newValue": "6aae0ff3-89f7-4f12-86de-51466145422e",
+  "createdAt": "2026-12-03T10:15:00Z"
+}
+```
+
+A subaccount movement records the previous and new global account IDs:
+
+```json
+{
+  "type": "subaccount_movement",
+  "instanceID": "a1b2c3d4-0000-1111-2222-333344445555",
+  "message": "Subaccount sub-id moved from Global Account 11111111-1111-1111-1111-111111111111 to 22222222-2222-2222-2222-222222222222.",
+  "oldValue": "11111111-1111-1111-1111-111111111111",
+  "newValue": "22222222-2222-2222-2222-222222222222",
+  "createdAt": "2026-12-03T10:16:00Z"
+}
+```
+
+A Service Manager credentials change lists the changed fields in the message and leaves `oldValue`/`newValue` empty (the credential values are never recorded):
+
+```json
+{
+  "type": "sm_credentials_update",
+  "instanceID": "a1b2c3d4-0000-1111-2222-333344445555",
+  "message": "Service Manager credentials updated for instance a1b2c3d4-0000-1111-2222-333344445555. Fields changed: [ClientSecret]",
+  "oldValue": "",
+  "newValue": "",
+  "createdAt": "2026-12-03T10:17:00Z"
+}
+```
+
+A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the SKR cluster:
+
+```json
+{
+  "type": "btp_secret_sync",
+  "instanceID": "a1b2c3d4-0000-1111-2222-333344445555",
+  "message": "BTP operator secret updated with new credentials",
+  "oldValue": "",
+  "newValue": "",
+  "createdAt": "2026-12-03T10:17:01Z"
+}
+```
