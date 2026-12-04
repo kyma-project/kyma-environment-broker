@@ -15,13 +15,26 @@ func WhenSMOperatorCredentialsProvided(op internal.Operation) bool {
 }
 
 // ForParametersOrPlanChange runs a step only when the update changes runtime parameters, the plan,
-// or carries a license type (which drives the Runtime egress filter). A credentials-only update
-// (no parameters, no plan change, no license type) skips these steps — only the initialisation and
-// BTP operator credentials sync steps run.
+// or the license type (which drives the Runtime egress filter). A credentials-only update (no
+// parameters, no plan change, no license type change) skips these steps — only the initialisation
+// and BTP operator credentials sync steps run.
 func ForParametersOrPlanChange(op internal.Operation) bool {
 	return op.UpdatedPlanID != "" ||
-		op.ProvisioningParameters.ErsContext.LicenseType != nil ||
+		licenseTypeChanged(op.PreviousParameters.ErsContext.LicenseType, op.ProvisioningParameters.ErsContext.LicenseType) ||
 		hasParameters(op.RawParameters)
+}
+
+// licenseTypeChanged reports whether the license type differs between the previous and the current
+// operation parameters. A license type that was sent in the request but matches the stored value is
+// not a change, so it must not trigger the runtime steps.
+func licenseTypeChanged(previous, current *string) bool {
+	if previous == nil && current == nil {
+		return false
+	}
+	if previous == nil || current == nil {
+		return true
+	}
+	return *previous != *current
 }
 
 // hasParameters reports whether the raw update parameters contain any field.
