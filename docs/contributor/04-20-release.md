@@ -37,6 +37,7 @@ To create a release, follow these steps:
 7. The GitHub action creates a GitHub tag and a draft release with the provided name.
 8. The GitHub action commits the new KEB chart metadata to the `gh-pages` branch.
 9. The GitHub action publishes the release.
+10. If the release was published, the GitHub action also uploads the release report using the Kyma Compliancy workflow.
 
 ### Replace an Existing Release
 
