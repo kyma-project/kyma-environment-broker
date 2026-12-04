@@ -44,7 +44,7 @@ When the Secret carries the label, the step takes one of three branches:
 |-----------|--------|-----------|
 | Stable fields match **and** `cluster_id` matches | Remove the label and write the credentials. | The label was set only to protect the Secret during a credential rotation. The rotation is now applied, so automatic reconciliation can resume. |
 | Stable fields match **but** `cluster_id` differs | Update the credentials, but keep the existing `cluster_id` and keep the label. | An out-of-band `cluster_id` is unexpected. The credentials are still rotated, but the unexpected `cluster_id` and the protective label are left untouched for investigation. |
-| Stable fields differ | Leave the Secret untouched. | A different `sm_url`/`tokenurl` indicates the operator intentionally manages this Secret with credentials from a different SAP Service Manager instance. KEB must not overwrite it. |
+| Stable fields differ | Leave the Secret untouched. | A different `clientid` or `tokenurl` indicates the operator intentionally manages this Secret with credentials from a different SAP Service Manager instance. KEB must not overwrite it. |
 
 > ### Note:
 > The periodic Runtime Reconciler Job also honors the `kyma-project.io/skip-reconciliation` label and skips reconciliation for a labeled Secret. See [Runtime Reconciler](07-10-runtime-reconciler.md).
