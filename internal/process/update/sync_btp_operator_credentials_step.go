@@ -48,7 +48,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		// with SM credentials. An empty cluster ID here means the instance had no credentials at
 		// provisioning, so KEB does not start managing the sap-btp-manager secret on update.
 		log.Info("no cluster ID on the instance — instance was provisioned without SM credentials, skipping secret sync", "runtimeID", operation.RuntimeID)
-		return s.silentOutcome(operation, "BTP operator secret not updated: instance was provisioned without SM credentials", log)
+		return s.silentOutcome(operation, "sap-btp-manager Secret not updated: instance was provisioned without SM credentials", log)
 	}
 
 	log.Info("syncing sap-btp-manager secret", "runtimeID", operation.RuntimeID, "clusterID", clusterID)
@@ -77,7 +77,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 		if getErr == nil {
 			// Existing secret on the cluster is still valid — skip rather than fail permanently.
 			log.Info("credentials are incomplete but existing secret is present — skipping write", "runtimeID", operation.RuntimeID, "error", credsErr)
-			return s.recordedOutcome(operation, "BTP operator secret not updated: incomplete credentials but existing secret preserved", log)
+			return s.recordedOutcome(operation, "sap-btp-manager Secret not updated: incomplete credentials but existing secret preserved", log)
 		}
 		log.Error("credentials are incomplete and no existing secret to fall back on", "error", credsErr)
 		return s.operationManager.OperationFailed(operation, "credentials are incomplete", credsErr, log)
@@ -92,7 +92,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
-			return s.recordedOutcome(operation, "BTP operator secret updated with new credentials, skip-reconciliation label removed", log)
+			return s.recordedOutcome(operation, "sap-btp-manager Secret updated with new credentials, skip-reconciliation label removed", log)
 		case btpmanagercredentials.SecretStableFieldsMatch(current, creds):
 			// clientid and tokenurl match but cluster_id differs (unexpected, out-of-band change) —
 			// rotate the credentials but keep the existing cluster_id and the skip-reconciliation label
@@ -101,18 +101,18 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 				log.Warn("failed to write sap-btp-manager secret, will retry", "runtimeID", operation.RuntimeID, "error", err)
 				return s.operationManager.RetryOperation(operation, "failed to write sap-btp-manager secret", err, updateBTPRetryInterval, updateBTPRetryTimeout, log)
 			}
-			return s.recordedOutcome(operation, "BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved", log)
+			return s.recordedOutcome(operation, "sap-btp-manager Secret credentials updated, cluster ID and skip-reconciliation label preserved", log)
 		default:
 			// stable fields differ — user intentionally manages this secret; leave it untouched
 			log.Info("sap-btp-manager secret has skip-reconciliation label and stable fields differ — leaving secret untouched, skipping", "runtimeID", operation.RuntimeID)
-			return s.recordedOutcome(operation, "BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
+			return s.recordedOutcome(operation, "sap-btp-manager Secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret", log)
 		}
 	}
 
 	if getErr == nil && btpmanagercredentials.SecretSatisfiesDesired(current, desired) {
 		log.Info("sap-btp-manager secret already up to date — skipping write", "runtimeID", operation.RuntimeID)
 		// no cluster-side change happened, so do not record an audit action
-		return s.silentOutcome(operation, "BTP operator secret already up to date — no write needed", log)
+		return s.silentOutcome(operation, "sap-btp-manager Secret already up to date — no write needed", log)
 	}
 
 	// when we reach this point, either the secret does not exist or it does not satisfy the desired state
@@ -123,7 +123,7 @@ func (s *SyncBTPOperatorCredentialsStep) Run(operation internal.Operation, log *
 	}
 
 	log.Info("sap-btp-manager secret synced successfully", "runtimeID", operation.RuntimeID)
-	return s.recordedOutcome(operation, "BTP operator secret updated with new credentials", log)
+	return s.recordedOutcome(operation, "sap-btp-manager Secret updated with new credentials", log)
 }
 
 // recordedOutcome persists the outcome description on the operation and, once the description is

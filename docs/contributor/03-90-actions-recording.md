@@ -66,7 +66,7 @@ A `btp_secret_sync` action records what happened to the `sap-btp-manager` Secret
 {
   "type": "btp_secret_sync",
   "instanceID": "a1b2c3d4-0000-1111-2222-333344445555",
-  "message": "BTP operator secret updated with new credentials",
+  "message": "sap-btp-manager Secret updated with new credentials",
   "oldValue": "",
   "newValue": "",
   "createdAt": "2026-12-03T10:17:01Z"
@@ -79,9 +79,9 @@ The `message` of a `btp_secret_sync` action identifies which outcome the synchro
 
 | Message | Outcome |
 |---------|---------|
-| `BTP operator secret updated with new credentials` | The Secret was absent or its data differed from the credentials, so it was created or overwritten. |
-| `BTP operator secret updated with new credentials, skip-reconciliation label removed` | The Secret carried the `kyma-project.io/skip-reconciliation` label, its stable fields and `cluster_id` matched the credentials (a rotation), so the credentials were overwritten and the label was removed. |
-| `BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved` | The Secret carried the label and its stable fields matched, but its `cluster_id` differed; the credentials were rotated while the existing `cluster_id` and the label were kept. |
-| `BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret` | The Secret carried the label and its stable fields differed, so it is user-managed and was left untouched. |
+| `sap-btp-manager Secret updated with new credentials` | The Secret was absent or its data differed from the credentials, so it was created or overwritten. |
+| `sap-btp-manager Secret updated with new credentials, skip-reconciliation label removed` | The Secret carried the `kyma-project.io/skip-reconciliation` label, its stable fields and `cluster_id` matched the credentials (a rotation), so the credentials were overwritten and the label was removed. |
+| `sap-btp-manager Secret credentials updated, cluster ID and skip-reconciliation label preserved` | The Secret carried the label and its stable fields matched, but its `cluster_id` differed; the credentials were rotated while the existing `cluster_id` and the label were kept. |
+| `sap-btp-manager Secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret` | The Secret carried the label and its stable fields differed, so it is user-managed and was left untouched. |
 
 No `btp_secret_sync` action is recorded for the two outcomes where nothing changes in the SKR cluster: when the Secret is already up to date, and when the instance was provisioned without SM credentials (no `cluster_id`), so the synchronization step skips. See [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).

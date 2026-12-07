@@ -6,7 +6,7 @@ Runtime Reconciler is an application that performs reconciliation tasks on SAP B
 
 ## Details
 
-Runtime Reconciler reconciles BTP Manager Secrets on Kyma runtimes with a Job, 
+Runtime Reconciler reconciles the `sap-btp-manager` Secret on Kyma runtimes with a Job, 
 which periodically loops over all instances from the KEB database. Each instance has an existing assigned Runtime ID. 
 The Job checks if the Secret on the Kyma runtime matches the credentials from the KEB database.
 

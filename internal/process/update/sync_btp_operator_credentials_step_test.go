@@ -44,7 +44,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretAbsent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, backoff)
 	assertUpdateSecretContent(t, k8sClient, operation.ProvisioningParameters.ErsContext.SMOperatorCredentials, operation.InstanceDetails.ServiceManagerClusterID)
-	assert.Equal(t, "BTP operator secret updated with new credentials", result.Description)
+	assert.Equal(t, "sap-btp-manager Secret updated with new credentials", result.Description)
 }
 
 func TestSyncBTPOperatorCredentialsStep_SecretMatchingNoWrite(t *testing.T) {
@@ -81,7 +81,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretMatchingNoWrite(t *testing.T) {
 		Name:      btpmanagercredentials.BtpManagerSecretName,
 	}, secret))
 	assert.Equal(t, rvBefore, secret.ResourceVersion)
-	assert.Equal(t, "BTP operator secret already up to date — no write needed", result.Description)
+	assert.Equal(t, "sap-btp-manager Secret already up to date — no write needed", result.Description)
 }
 
 func TestSyncBTPOperatorCredentialsStep_SecretUpdatedOnRotation(t *testing.T) {
@@ -107,7 +107,7 @@ func TestSyncBTPOperatorCredentialsStep_SecretUpdatedOnRotation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, backoff)
 	assertUpdateSecretContent(t, k8sClient, operation.ProvisioningParameters.ErsContext.SMOperatorCredentials, operation.InstanceDetails.ServiceManagerClusterID)
-	assert.Equal(t, "BTP operator secret updated with new credentials", result.Description)
+	assert.Equal(t, "sap-btp-manager Secret updated with new credentials", result.Description)
 }
 
 func TestSyncBTPOperatorCredentialsStep_EmptyClusterIDSkipsWrite(t *testing.T) {
