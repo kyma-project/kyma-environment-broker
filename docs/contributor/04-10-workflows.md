@@ -77,18 +77,6 @@ The workflow performs the following steps:
 1. Checks out the code
 2. Invokes the [validation script](/scripts/schemamigrator/validate.sh)
 
-## Upload Release Logs as Assets Workflow
-
-The [`upload-release-logs`](/.github/workflows/upload-release-logs.yaml) workflow uploads the logs from the release workflow as assets to the corresponding GitHub release. It is triggered on every published release event.
-
-The workflow performs the following steps:
-
-1. Checks out the repository
-2. Waits for the "Create and promote release" workflow to finish if it is still in progress
-3. Downloads logs from all attempts of the "Create and promote release" workflow for the current release
-4. Uploads the downloaded logs as assets to the current GitHub release
-5. Uploads the downloaded logs to a GCP bucket
-
 ## Sync KEB Docs Structure Workflow
 
 The [`sync-docs-toc`](/.github/workflows/sync-docs-toc.yml) workflow automatically opens a PR to the `product-kyma-runtime` repository whenever a new or renamed file in KEB's `docs/` directory contains the `<!--{"metadata":{"publish":true}}-->` metadata.
