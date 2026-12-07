@@ -11,11 +11,11 @@ Actions are stored in persistent storage and are not deleted even when a runtime
 ## Supported Action Types
 
 |          Action Type          | Description                                                                                                              |
-|:-----------------------------:|--------------------------------------------------------------------------------------------------------------------------|
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------------|
 |      `SubaccountMovement`     | Represents the reassignment of a Kyma runtime to a different global account. See [Subaccount Movement](03-75-subaccount-movement.md). |
 |          `PlanUpdate`         | Indicates a change in the service plan for a Kyma runtime. See [Service Plan Updates](03-83-plan-updates.md).                          |
-| `SMCredentialsUpdate`         | Records a change to the Service Manager operator credentials (`sm_operator_credentials`) for a Kyma runtime. The message lists the credential fields that changed; `oldValue` and `newValue` are not used. |
-| `BTPSecretSync`               | Records the outcome of reconciling the `sap-btp-manager` Secret in the SKR cluster during an update operation. Recorded for each write or deliberate skip of a user-managed Secret, but not for the no-op "already up to date" outcome; `oldValue` and `newValue` are not used. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
+| `SMCredentialsUpdate`         | Records a change to the SAP Service Manager operator credentials (`sm_operator_credentials`) for a Kyma runtime. The message lists the credential fields that changed; `oldValue` and `newValue` are not used. |
+| `BTPSecretSync`               | Records the outcome of reconciling the `sap-btp-manager` Secret in the Kyma cluster during an update operation. Recorded for each write or deliberate skip of a user-managed Secret, but not for the no-op "already up to date" outcome; `oldValue` and `newValue` are not used. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
 
 ## Examples
 
@@ -60,7 +60,7 @@ A Service Manager credentials change lists the changed fields in the message and
 }
 ```
 
-A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the SKR cluster:
+A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the Kyma cluster:
 
 ```json
 {
@@ -73,12 +73,12 @@ A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the S
 }
 ```
 
-The `message` of a `btp_secret_sync` action identifies which outcome the sync step applied to the `sap-btp-manager` Secret. The possible messages are:
+The `message` of a `btp_secret_sync` action identifies which outcome the sync step applied to the `sap-btp-manager` Secret. The possible messages are the following:
 
 | Message | Outcome |
 |---------|---------|
 | `BTP operator secret updated with new credentials` | The Secret was absent or its data differed from the credentials, so it was created or overwritten. |
-| `BTP operator secret updated with new credentials, skip-reconciliation label removed` | The Secret carried the `kyma-project.io/skip-reconciliation` label, its stable fields and `cluster_id` matched the credentials (a rotation), so the credentials were written and the label was removed. |
+| `BTP operator secret updated with new credentials, skip-reconciliation label removed` | The Secret carried the `kyma-project.io/skip-reconciliation` label, its stable fields and `cluster_id` matched the credentials (a rotation), so the credentials were overwritten and the label was removed. |
 | `BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved` | The Secret carried the label and its stable fields matched, but its `cluster_id` differed; the credentials were rotated while the existing `cluster_id` and the label were kept. |
 | `BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret` | The Secret carried the label and its stable fields differed, so it is user-managed and was left untouched. |
 
