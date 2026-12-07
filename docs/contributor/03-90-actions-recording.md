@@ -75,7 +75,10 @@ A `btp_secret_sync` action records what happened to the `sap-btp-manager` Secret
 
 ## BTP Secret Synchronization Messages
 
-The `message` of a `btp_secret_sync` action identifies which outcome the synchronization step applied to the `sap-btp-manager` Secret. The possible messages are the following. Here, *stable fields* are the Secret's `clientid` and `tokenurl`, which do not change when only `clientsecret` is rotated. For details, see [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
+The `message` of a `btp_secret_sync` action identifies which outcome the synchronization step applied to the `sap-btp-manager` Secret. The possible messages are the following. 
+
+> ### Note:
+> Here, *stable fields* are the Secret's `clientid` and `tokenurl`, which do not change when only `clientsecret` is rotated. For details, see [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
 
 | Message | Outcome |
 |---------|---------|
