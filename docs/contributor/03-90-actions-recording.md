@@ -15,11 +15,11 @@ Actions are stored in persistent storage and are not deleted even when a runtime
 |      `SubaccountMovement`     | Represents the reassignment of a Kyma runtime to a different global account. See [Subaccount Movement](03-75-subaccount-movement.md). |
 |          `PlanUpdate`         | Indicates a change in the service plan for a Kyma runtime. See [Service Plan Updates](03-83-plan-updates.md).                          |
 | `SMCredentialsUpdate`         | Records a change to the SAP Service Manager operator credentials (`sm_operator_credentials`) for a Kyma runtime. The message lists the credential fields that changed; `oldValue` and `newValue` are not used. |
-| `BTPSecretSync`               | Records the outcome of reconciling the `sap-btp-manager` Secret in the Kyma cluster during an update operation. Recorded for each write or deliberate skip of a user-managed Secret, but not for the no-op "already up to date" outcome; `oldValue` and `newValue` are not used. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
+| `BTPSecretSync`               | Records the outcome of reconciling the `sap-btp-manager` Secret in the Kyma cluster during an update operation. Recorded for each write or deliberate skip of a user-managed Secret, but not for the no-op "already up to date" outcome; `oldValue` and `newValue` are not used. See [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md). |
 
 ## Examples
 
-Actions for an instance are returned by the `/runtimes` endpoint with the `actions=true` query parameter. Each action includes an ID, type, instance ID, message, optional `oldValue`/`newValue`, and a creation timestamp.
+Actions for an instance are returned by the `/runtimes` endpoint with the `actions=true` query parameter. Each action includes an action `ID`, `type`, `instanceID`, `message`, optional `oldValue`/`newValue`, and a `createdAt` timestamp.
 
 A plan upgrade records the old and new plan IDs in `oldValue`/`newValue`:
 
@@ -60,7 +60,7 @@ A Service Manager credentials change lists the changed fields in the message and
 }
 ```
 
-A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the Kyma cluster:
+A `btp_secret_sync` action records what happened to the `sap-btp-manager` Secret in the Kyma cluster:
 
 ```json
 {
@@ -73,7 +73,9 @@ A BTP Secret sync records what happened to the `sap-btp-manager` Secret in the K
 }
 ```
 
-The `message` of a `btp_secret_sync` action identifies which outcome the sync step applied to the `sap-btp-manager` Secret. The possible messages are the following:
+## BTP Secret Synchronization Messages
+
+The `message` of a `btp_secret_sync` action identifies which outcome the synchronization step applied to the `sap-btp-manager` Secret. The possible messages are the following. Here, *stable fields* are the Secret's `clientid` and `tokenurl`, which do not change when only `clientsecret` is rotated. For details, see [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
 
 | Message | Outcome |
 |---------|---------|
@@ -82,4 +84,4 @@ The `message` of a `btp_secret_sync` action identifies which outcome the sync st
 | `BTP operator secret credentials updated, cluster ID and skip-reconciliation label preserved` | The Secret carried the label and its stable fields matched, but its `cluster_id` differed; the credentials were rotated while the existing `cluster_id` and the label were kept. |
 | `BTP operator secret not updated: skip-reconciliation label present and stable fields differ — user manages this secret` | The Secret carried the label and its stable fields differed, so it is user-managed and was left untouched. |
 
-No `btp_secret_sync` action is recorded for the two outcomes where nothing changes in the SKR cluster: when the Secret is already up to date, and when the instance was provisioned without SM credentials (no `cluster_id`), so the sync step skips. See [BTP Operator Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
+No `btp_secret_sync` action is recorded for the two outcomes where nothing changes in the SKR cluster: when the Secret is already up to date, and when the instance was provisioned without SM credentials (no `cluster_id`), so the synchronization step skips. See [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).

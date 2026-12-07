@@ -22,9 +22,9 @@ You can confirm a rotation happened from the instance audit log (the `/runtimes`
 
 ## The `kyma-project.io/skip-reconciliation` Label
 
-KEB normally keeps the `sap-btp-manager` Secret in sync with the credentials it stores, and reverts manual changes. The `kyma-project.io/skip-reconciliation: "true"` label tells KEB to leave the Secret alone.
+KEB normally keeps the `sap-btp-manager` Secret synchronized with the credentials it stores, and reverts manual changes. With the `kyma-project.io/skip-reconciliation: "true"` label, KEB does not reconcile the Secret. The label has the following effects:
 
 * **During rotation**, KEB recognizes the incoming credentials as the same Service Manager instance (the `clientid` and token URL match), writes the new `clientsecret`, and removes the label so normal reconciliation resumes.
 * **If you manage the Secret yourself** and point it at a different Service Manager instance (the `clientid` or token URL differ), KEB leaves both the Secret and the label untouched.
 
-For the full behavior, see [BTP Operator Credentials Synchronization](../contributor/03-91-btp-operator-credentials-sync.md).
+For the full behavior, see [SAP Service Manager Credentials Synchronization](../contributor/03-91-btp-operator-credentials-sync.md).

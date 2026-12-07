@@ -1,14 +1,14 @@
 <!--{"metadata":{"publish":true}}-->
 
-# BTP Operator Credentials Synchronization
+# SAP Service Manager Credentials Synchronization
 
 During an update operation, Kyma Environment Broker (KEB) updates the `sap-btp-manager` Secret in a Kyma runtime cluster to match the SAP Service Manager operator credentials passed from the SAP BTP cockpit. This document describes when the update runs, how KEB decides whether to write the Secret, and how it handles the `kyma-project.io/skip-reconciliation` label.
 
 ## Overview
 
-KEB owns the `sap-btp-manager` Secret in the `kyma-system` namespace of the SKR cluster. The SAP BTP Manager reads this Secret and propagates the credentials into the `sap-btp-service-operator` Secret, from which the SAP BTP service operator reads them. KEB writes only the `sap-btp-manager` Secret; the `sap-btp-service-operator` Secret is derived from it by SAP BTP Manager. The credentials originate as `sm_operator_credentials` in the ERS context of a provisioning or update request and are stored (encrypted) in the KEB database.
+KEB writes the `sap-btp-manager` Secret in the `kyma-system` namespace of the Kyma cluster. BTP Manager reads this Secret and propagates the credentials into the `sap-btp-service-operator` Secret, from which the SAP BTP service operator reads them. The credentials originate as `sm_operator_credentials` in the ERS context of a provisioning or update request and are stored (encrypted) in the KEB database.
 
-Whenever the credentials change, the Secret in the Kyma cluster must be updated to reflect the changes. KEB keeps the Secret in sync in the following independent ways:
+Whenever the credentials change, the Secret in the Kyma cluster must be updated to reflect the changes. KEB keeps the Secret synchronized in the following independent ways:
 
 * **At update time** - the `Sync_BTP_Operator_Credentials` step of the update operation, described in this document. It reacts immediately to a credentials change in an update request.
 * **Periodically** - the Runtime Reconciler Job, which runs on a configurable interval (set to 24 hours) and restores the Secret to match the credentials stored in the KEB database if it has been changed or deleted in the SKR cluster. See [Runtime Reconciler](07-10-runtime-reconciler.md).
@@ -17,7 +17,7 @@ The Secret stores five keys: `clientid`, `clientsecret`, `sm_url`, `tokenurl`, a
 
 ## When the Synchronization Runs
 
-The synchronization is a step registered in the `btp-operator` stage of the update operation. It runs only when the update request carries `sm_operator_credentials` in its context — gated by the `WhenSMOperatorCredentialsProvided` condition.
+The synchronization runs as part of the `Sync_BTP_Operator_Credentials` step in the `btp-operator` stage of the update operation. It runs only when the update request carries `sm_operator_credentials` in its context, gated by the `WhenSMOperatorCredentialsProvided` condition.
 
 Because the presence of `sm_operator_credentials` in the context marks the request as a real update (see [SAP BTP, Kyma Runtime Updates](../user/03-25-runtime-updates.md)), a credentials-only `PATCH` still creates an asynchronous update operation (HTTP `202`), even when no `parameters` change. The step then reconciles the Secret in the SKR cluster.
 
@@ -56,6 +56,6 @@ Two separate audit actions record the credential lifecycle, as described in the 
 | Action | When it is recorded | What the message contains |
 |--------|---------------------|---------------------------|
 | `SMCredentialsUpdate` | Synchronously in the update endpoint, after the instance is persisted with changed `sm_operator_credentials`. | The names of the credential fields that changed (for example, `ClientSecret`). |
-| `BTPSecretSync` | By the sync step, for each outcome that writes the Secret or deliberately skips a user-managed Secret. It is not recorded for the no-op "already up to date" outcome. | The outcome applied to the `sap-btp-manager` Secret in the SKR cluster. |
+| `BTPSecretSync` | By the synchronization step, for each outcome that writes the Secret or deliberately skips a user-managed Secret. It is not recorded for the no-op "already up to date" outcome. | The outcome applied to the `sap-btp-manager` Secret in the SKR cluster. |
 
 Recording both lets the audit trail distinguish "credentials changed in the KEB database" (`SMCredentialsUpdate`) from "Secret reconciled in the SKR cluster" (`BTPSecretSync`). See [Actions Recording](03-90-actions-recording.md).
