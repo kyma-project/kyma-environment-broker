@@ -2606,6 +2606,54 @@ func TestUpdateWithoutOperation(t *testing.T) {
 	}
 }
 
+func TestUpdateWithSMCredentialsAlwaysCreatesOperation(t *testing.T) {
+	// A credentials update must always run asynchronously so the cluster-side sap-btp-manager
+	// Secret is reconciled, even when the credentials sent match the ones already stored in the
+	// DB. The previous sync could have deliberately skipped the Secret (e.g. skip-reconciliation
+	// label) or failed to write it, so a repeated identical request must not be answered with a
+	// synchronous 200 — it has to create an operation and re-run the sync step.
+	initialParams := pkg.ProvisioningParametersDTO{}
+	require.NoError(t, json.Unmarshal([]byte(`{"machineType":"m5.xlarge","region":"eu-west-1"}`), &initialParams))
+	instance := fixture.FixInstance(instanceID)
+	instance.ServicePlanID = broker.AWSPlanID
+	provisioningOperation := fixProvisioningOperation("provisioning01")
+	provisioningOperation.ProvisioningParameters.Parameters = initialParams
+	provisioningOperation.ProvisioningParameters.ErsContext.SMOperatorCredentials = &internal.ServiceManagerOperatorCredentials{
+		ClientID:          "original-cid",
+		ClientSecret:      "original-secret",
+		ServiceManagerURL: "https://sm.original",
+		URL:               "https://token.original",
+	}
+	instance.Parameters = provisioningOperation.ProvisioningParameters
+	st := storage.NewMemoryStorage()
+	require.NoError(t, st.Instances().Insert(instance))
+	require.NoError(t, st.Operations().InsertOperation(provisioningOperation))
+
+	handler := &handler{}
+	q := &automock.Queue{}
+	q.On("Add", mock.AnythingOfType("string"))
+	kcBuilder := &kcMock.KcBuilder{}
+	kcBuilder.On("GetServerURL", mock.Anything).Return("https://kcp.example.com", nil)
+
+	svc := broker.NewUpdate(broker.Config{SyncEmptyUpdateResponseEnabled: true}, st, handler, true, true, false, q, broker.PlansConfig{},
+		fixValueProvider(t), fixLogger(), dashboardConfig, kcBuilder, fakeKcpK8sClient, newProviderSpec(t), newPlanSpec(t), imConfigFixture, newSchemaService(t), nil, nil, nil, nil, nil, nil, blocklist.OperationBlocklist{})
+
+	// when — resend the exact same credentials that are already stored in the DB
+	updateSpec, err := svc.Update(context.Background(), instanceID, domain.UpdateDetails{
+		PlanID: broker.AWSPlanID,
+		RawContext: json.RawMessage(`{"sm_operator_credentials":{
+			"clientid":     "original-cid",
+			"clientsecret": "original-secret",
+			"sm_url":       "https://sm.original",
+			"url":          "https://token.original"
+		}}`),
+	}, true)
+
+	// then — must be async (operation created), not a synchronous 200
+	require.NoError(t, err)
+	assert.True(t, updateSpec.IsAsync, "credentials update must create an operation even when credentials are unchanged")
+}
+
 func TestUpdateWithoutOperationDependsOnLastOperation(t *testing.T) {
 	for tn, tc := range map[string]struct {
 		lastOperationState domain.LastOperationState

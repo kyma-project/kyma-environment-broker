@@ -454,6 +454,79 @@ func TestSyncBTPOperatorCredentialsStep_IncompleteCredsSkipsWhenSecretExists(t *
 	assert.Contains(t, result.Description, "incomplete credentials but existing secret preserved")
 }
 
+func TestSyncBTPOperatorCredentialsStep_UserManagedSecretThenStableFieldsRealign_SecretUpdatedOnResend(t *testing.T) {
+	// Reproduces the dev scenario: an instance is provisioned normally (secret exists on the
+	// cluster). The user then sets the skip-reconciliation label AND changes the secret's clientid
+	// out-of-band. A credentials update keeping the original clientid (only clientsecret rotated) is
+	// skipped, because the secret's stable fields now differ — the step treats it as user-managed and
+	// leaves it untouched. The user later reverts the clientid back to the original. Resending the
+	// exact same credentials must then update the secret, because the stable fields realign.
+	memoryStorage := storage.NewMemoryStorage()
+	scheme := internal.NewSchemeForTests(t)
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	// provisioning value of clientid — the stable field that must match for a rotation
+	const provisioningClientID = "sample-client-id"
+
+	// step 1: provisioning writes the secret with the provisioning credentials
+	operation := fixUpdateOperationWithClusterIDAndCredentials()
+	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
+	_, _, err := step.Run(operation, fixUpdateLogger())
+	require.NoError(t, err)
+	assertUpdateSecretContent(t, k8sClient, operation.ProvisioningParameters.ErsContext.SMOperatorCredentials, operation.InstanceDetails.ServiceManagerClusterID)
+
+	// step 2: user sets skip-reconciliation label AND changes clientid out-of-band
+	secret := &apicorev1.Secret{}
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	if secret.Labels == nil {
+		secret.Labels = map[string]string{}
+	}
+	secret.Labels[btpmanagercredentials.SkipReconciliationLabel] = "true"
+	secret.Data["clientid"] = []byte("different-client-id")
+	require.NoError(t, k8sClient.Update(context.Background(), secret))
+
+	// step 3: update with the provisioning clientid, only clientsecret rotated. The secret's clientid
+	// now differs, so the step treats it as user-managed and leaves it untouched.
+	operation.ProvisioningParameters.ErsContext.SMOperatorCredentials.ClientID = provisioningClientID
+	operation.ProvisioningParameters.ErsContext.SMOperatorCredentials.ClientSecret = "rotated-secret"
+	result, backoff, err := step.Run(operation, fixUpdateLogger())
+	require.NoError(t, err)
+	assert.Zero(t, backoff)
+	assert.Contains(t, result.Description, "user manages this secret", "secret with mismatched stable fields must be left untouched")
+
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	assert.Equal(t, []byte("different-client-id"), secret.Data["clientid"], "clientid must be unchanged while user-managed")
+	assert.NotEqual(t, []byte("rotated-secret"), secret.Data["clientsecret"], "clientsecret must not be written while user-managed")
+
+	// step 4: user reverts the clientid back to the provisioning value
+	secret.Data["clientid"] = []byte(provisioningClientID)
+	require.NoError(t, k8sClient.Update(context.Background(), secret))
+
+	// step 5: resend the exact same credentials as in step 3. The stable fields now realign, so the
+	// step must write the rotated credentials and remove the skip-reconciliation label.
+	result, backoff, err = step.Run(operation, fixUpdateLogger())
+	require.NoError(t, err)
+	assert.Zero(t, backoff)
+
+	// then — secret now carries the rotated credentials and the label is gone
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	assert.Equal(t, []byte(provisioningClientID), secret.Data["clientid"])
+	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"], "rotated clientsecret must be written on resend")
+	assert.NotEqual(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed on resend")
+	assert.Contains(t, result.Description, "skip-reconciliation label removed")
+}
+
 func fixUpdateOperationWithClusterIDAndCredentials() internal.Operation {
 	operation := fixture.FixUpdatingOperation("operation-id", "inst-id")
 	operation.RuntimeID = "runtime-id"

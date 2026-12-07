@@ -408,7 +408,7 @@ func (b *UpdateEndpoint) processUpdateParameters(ctx context.Context, previousIn
 		b.insertActionForPlanUpgrade(updateStorage, previousInstance, details, instance, logger)
 	}
 
-	if skipProcessing, lastOperation := b.shouldSkipNewOperation(previousInstance, instance, logger); skipProcessing {
+	if skipProcessing, lastOperation := b.shouldSkipNewOperation(previousInstance, instance, operation.RequestedBTPCredentialsUpdate, logger); skipProcessing {
 		return b.responseWithoutNewOperation(instance, lastOperation, logger)
 	}
 
@@ -657,8 +657,17 @@ func (b *UpdateEndpoint) discoverZones(ctx context.Context, providerValues inter
 	return discoveredZones, nil
 }
 
-func (b *UpdateEndpoint) shouldSkipNewOperation(previousInstance, currentInstance *internal.Instance, logger *slog.Logger) (bool, *internal.Operation) {
+func (b *UpdateEndpoint) shouldSkipNewOperation(previousInstance, currentInstance *internal.Instance, requestedBTPCredentialsUpdate bool, logger *slog.Logger) (bool, *internal.Operation) {
 	if !b.syncEmptyUpdateResponseEnabled {
+		return false, nil
+	}
+	// A request that carries sm_operator_credentials must always create an operation so the
+	// cluster-side sap-btp-manager Secret is reconciled. The stored credentials matching the
+	// request does not mean the Secret is in sync: an earlier sync may have deliberately skipped
+	// it (skip-reconciliation label) or failed to write it. Resending the same credentials must
+	// re-run the sync step rather than return a synchronous 200.
+	if requestedBTPCredentialsUpdate {
+		logger.Info("Request carries SM operator credentials, cannot skip new operation")
 		return false, nil
 	}
 	// do not compare "Active" field
