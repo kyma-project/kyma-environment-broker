@@ -149,6 +149,7 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 			}
 			if skipDiff.diffClientID {
 				skippedDiffClientId++
+				s.logger.Info(fmt.Sprintf("skipped instance %s has different client ID in secret vs db", instance.InstanceID))
 			}
 			if skipDiff.diffSmURL {
 				skippedSMUrl++
