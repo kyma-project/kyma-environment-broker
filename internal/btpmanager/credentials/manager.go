@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kyma-project/kyma-environment-broker/internal"
@@ -72,6 +73,30 @@ func NewManager(ctx context.Context, kcpK8sClient client.Client, instanceDb stor
 	}
 }
 
+// cachedK8sClientProvider wraps a K8sClientProvider with an in-memory cache that lives
+// only for the duration of a single reconciliation run.  Keyed by runtimeID so that each
+// SKR cluster gets its client built once per run instead of once per instance.
+type cachedK8sClientProvider struct {
+	delegate K8sClientProvider
+	cache    sync.Map // runtimeID → client.Client
+}
+
+func newCachedK8sClientProvider(delegate K8sClientProvider) *cachedK8sClientProvider {
+	return &cachedK8sClientProvider{delegate: delegate}
+}
+
+func (c *cachedK8sClientProvider) K8sClientForRuntimeID(runtimeID string) (client.Client, error) {
+	if v, ok := c.cache.Load(runtimeID); ok {
+		return v.(client.Client), nil
+	}
+	cl, err := c.delegate.K8sClientForRuntimeID(runtimeID)
+	if err != nil {
+		return nil, err
+	}
+	c.cache.Store(runtimeID, cl)
+	return cl, nil
+}
+
 func (s *Manager) MatchInstance(kymaName string) (*internal.Instance, error) {
 	kyma := &unstructured.Unstructured{}
 	kyma.SetGroupVersionKind(KymaGvk)
@@ -109,60 +134,97 @@ type SkipDiff struct {
 }
 
 func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Metrics) (ReconcileStats, error) {
+	const workers = 16
+
 	instances, err := s.GetReconcileCandidates()
 	if err != nil {
 		return ReconcileStats{}, err
 	}
-	s.logger.Info(fmt.Sprintf("processing %d instances as candidates", len(instances)))
+	s.logger.Info(fmt.Sprintf("processing %d instances as candidates with %d workers", len(instances), workers))
+
+	type result struct {
+		instance internal.Instance
+		updated  bool
+		skipped  bool
+		skipDiff SkipDiff
+		err      error
+	}
+
+	work := make(chan internal.Instance, len(instances))
+	for _, inst := range instances {
+		work <- inst
+	}
+	close(work)
+
+	results := make(chan result, len(instances))
+
+	// Build a per-run cached provider to avoid repeated TLS handshakes to the same SKR.
+	cached := newCachedK8sClientProvider(s.k8sClientProvider)
+	// Swap provider for the duration of this run; restore afterwards so the Manager
+	// stays reusable across runs (each run gets a fresh cache).
+	original := s.k8sClientProvider
+	s.k8sClientProvider = cached
+	defer func() { s.k8sClientProvider = original }()
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for instance := range work {
+				time.Sleep(jobReconciliationDelay)
+				updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
+				results <- result{instance: instance, updated: updated, skipped: skipped, skipDiff: skipDiff, err: err}
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
 
 	updateDone, updateNotDoneDueError, updateNotDoneDueOkState, skippedCount := 0, 0, 0, 0
 	skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff := 0, 0, 0, 0
 	skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl := 0, 0, 0
 	skippedDiffClusterIDSameSmURLSameClientID := 0
-	for _, instance := range instances {
-		time.Sleep(jobReconciliationDelay)
-		updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
-		if err != nil {
-			s.logger.Error(fmt.Sprintf("while doing update, for instance: %s, %s", instance.InstanceID, err))
+	for r := range results {
+		if r.err != nil {
+			s.logger.Error(fmt.Sprintf("while doing update, for instance: %s, %s", r.instance.InstanceID, r.err))
 			updateNotDoneDueError++
 			continue
 		}
-		s.updateMetrics(metrics, instance, skipped)
-		if skipped {
-			s.logger.Info(fmt.Sprintf("skipping instance %s", instance.InstanceID))
+		s.updateMetrics(metrics, r.instance, r.skipped)
+		if r.skipped {
+			s.logger.Info(fmt.Sprintf("skipping instance %s", r.instance.InstanceID))
 			skippedCount++
 			switch {
-			case skipDiff.diffClusterID && !skipDiff.diffSmURL:
+			case r.skipDiff.diffClusterID && !r.skipDiff.diffSmURL:
 				skippedDiffClusterIDSameSmURL++
-			case skipDiff.diffClusterID && skipDiff.diffSmURL:
+			case r.skipDiff.diffClusterID && r.skipDiff.diffSmURL:
 				skippedDiffClusterIDDiffSmURL++
-			case !skipDiff.diffClusterID && skipDiff.diffSmURL:
+			case !r.skipDiff.diffClusterID && r.skipDiff.diffSmURL:
 				skippedSameClusterIDDiffSmURL++
-			case !skipDiff.diffClusterID && !skipDiff.diffSmURL && skipDiff.diffOther:
+			case !r.skipDiff.diffClusterID && !r.skipDiff.diffSmURL && r.skipDiff.diffOther:
 				skippedSameClusterIDSameSmURLOtherDiff++
 			}
-			if !skipDiff.diffClientID && !skipDiff.diffSmURL {
+			if !r.skipDiff.diffClientID && !r.skipDiff.diffSmURL {
 				skippedSameClientIDSameSMUrl++
-				if skipDiff.diffClusterID {
+				if r.skipDiff.diffClusterID {
 					skippedDiffClusterIDSameSmURLSameClientID++
 				}
 			}
-			if skipDiff.diffClientID {
+			if r.skipDiff.diffClientID {
 				skippedDiffClientId++
-				s.logger.Info(fmt.Sprintf("skipped instance %s has different client ID in secret vs db", instance.InstanceID))
+				s.logger.Info(fmt.Sprintf("skipped instance %s has different client ID in secret vs db", r.instance.InstanceID))
 			}
-			if skipDiff.diffSmURL {
+			if r.skipDiff.diffSmURL {
 				skippedSMUrl++
 			}
-
-			//clusterid different but the same smurl/clientid
 			continue
 		}
-		if updated {
-			s.logger.Info(fmt.Sprintf("update done for instance %s", instance.InstanceID))
+		if r.updated {
+			s.logger.Info(fmt.Sprintf("update done for instance %s", r.instance.InstanceID))
 			updateDone++
 		} else {
-			s.logger.Info(fmt.Sprintf("no need to update instance %s", instance.InstanceID))
+			s.logger.Info(fmt.Sprintf("no need to update instance %s", r.instance.InstanceID))
 			updateNotDoneDueOkState++
 		}
 	}
