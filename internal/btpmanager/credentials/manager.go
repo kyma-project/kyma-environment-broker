@@ -74,11 +74,18 @@ func NewManager(ctx context.Context, kcpK8sClient client.Client, instanceDb stor
 }
 
 // cachedK8sClientProvider wraps a K8sClientProvider with an in-memory cache that lives
-// only for the duration of a single reconciliation run.  Keyed by runtimeID so that each
+// only for the duration of a single reconciliation run. Keyed by runtimeID so that each
 // SKR cluster gets its client built once per run instead of once per instance.
+// A per-entry mutex serialises construction for the same runtimeID while allowing
+// different runtimes to initialise concurrently.
 type cachedK8sClientProvider struct {
 	delegate K8sClientProvider
-	cache    sync.Map // runtimeID → client.Client
+	cache    sync.Map // runtimeID → *k8sClientEntry
+}
+
+type k8sClientEntry struct {
+	mu     sync.Mutex
+	client client.Client
 }
 
 func newCachedK8sClientProvider(delegate K8sClientProvider) *cachedK8sClientProvider {
@@ -86,14 +93,18 @@ func newCachedK8sClientProvider(delegate K8sClientProvider) *cachedK8sClientProv
 }
 
 func (c *cachedK8sClientProvider) K8sClientForRuntimeID(runtimeID string) (client.Client, error) {
-	if v, ok := c.cache.Load(runtimeID); ok {
-		return v.(client.Client), nil
+	v, _ := c.cache.LoadOrStore(runtimeID, &k8sClientEntry{})
+	entry := v.(*k8sClientEntry)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.client != nil {
+		return entry.client, nil
 	}
 	cl, err := c.delegate.K8sClientForRuntimeID(runtimeID)
 	if err != nil {
 		return nil, err
 	}
-	c.cache.Store(runtimeID, cl)
+	entry.client = cl
 	return cl, nil
 }
 
@@ -159,12 +170,12 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 	results := make(chan result, len(instances))
 
 	// Build a per-run cached provider to avoid repeated TLS handshakes to the same SKR.
+	// Use a run-local copy of the manager so the cache is never installed on the shared
+	// receiver — this is safe even if two runs somehow overlap.
 	cached := newCachedK8sClientProvider(s.k8sClientProvider)
-	// Swap provider for the duration of this run; restore afterwards so the Manager
-	// stays reusable across runs (each run gets a fresh cache).
-	original := s.k8sClientProvider
-	s.k8sClientProvider = cached
-	defer func() { s.k8sClientProvider = original }()
+	runMgr := *s
+	runMgr.k8sClientProvider = cached
+	s = &runMgr
 
 	var wg sync.WaitGroup
 	for range workers {
