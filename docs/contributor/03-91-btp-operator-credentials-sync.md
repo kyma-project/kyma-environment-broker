@@ -38,7 +38,7 @@ Transient errors (runtime client unavailable, failed read or write) cause the st
 
 An operator can set the `kyma-project.io/skip-reconciliation: "true"` label on the `sap-btp-manager` Secret to tell KEB to skip automatic management of the Secret. KEB interprets the label by comparing the Secret's stable fields (`clientid` and `tokenurl` - these do not change when only a service binding's `clientsecret` is rotated) and its `cluster_id` against the incoming credentials.
 
-When the Secret carries the label, the step takes one of three branches:
+When the Secret carries the label, the step follows one of the following scenarios:
 
 | Condition | Action | Rationale |
 |-----------|--------|-----------|
