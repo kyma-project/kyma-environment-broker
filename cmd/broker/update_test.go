@@ -6956,3 +6956,158 @@ func TestUpdateBTPCredentials_ProvisionedWithoutCredentials_UpdateDoesNotWriteSe
 	}, secret)
 	assert.True(t, apierrors.IsNotFound(getErr), "no sap-btp-manager secret must be written for an instance provisioned without credentials")
 }
+
+func TestUpdateBTPCredentials_CredentialsAndPlanUpgrade(t *testing.T) {
+	// Combined update: rotated credentials together with a plan upgrade. Both must take effect —
+	// the SKR Secret is overwritten with the new credentials and the plan is changed in the DB.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {
+				"name": "testing-cluster",
+				"region": "eu-central-1"
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	opID := suite.DecodeOperationID(resp)
+	suite.waitForRuntimeAndMakeItReady(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// when — rotate clientsecret AND upgrade the plan in one request
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "6aae0ff3-89f7-4f12-86de-51466145422e",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "rotated-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOperationID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOperationID, domain.Succeeded)
+
+	// then — plan upgraded in the DB
+	gotInstance := suite.GetInstance(iid)
+	assert.Equal(t, "6aae0ff3-89f7-4f12-86de-51466145422e", gotInstance.ServicePlanID)
+	assert.Equal(t, "build-runtime-aws", gotInstance.ServicePlanName)
+
+	// then — the SKR Secret holds the rotated clientsecret, no skip-reconciliation label
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"])
+	assert.NotEqual(t, "true", secret.Labels[btpmgrcredentials.SkipReconciliationLabel])
+
+	// then — a plan update action is recorded
+	actions, err := suite.db.Actions().ListActionsByInstanceID(iid)
+	assert.NoError(t, err)
+	var planActions int
+	for _, a := range actions {
+		if a.Type == pkg.PlanUpdateActionType {
+			planActions++
+		}
+	}
+	assert.Equal(t, 1, planActions, "expected exactly one plan update action")
+}
+
+func TestUpdateBTPCredentials_CredentialsAndSubaccountMove(t *testing.T) {
+	// Combined update: rotated credentials together with a subaccount move (global account change).
+	// Both must take effect — the SKR Secret is overwritten and the global account is changed.
+	cfg := fixConfig()
+	cfg.Broker.SubaccountMovementEnabled = true
+	suite := NewBrokerSuiteTest(t, WithConfig(cfg))
+	defer suite.TearDown()
+	iid := uuid.New().String()
+
+	resp := suite.CallAPI("PUT", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "old-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {
+				"name": "testing-cluster",
+				"region": "eu-central-1"
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	opID := suite.DecodeOperationID(resp)
+	suite.waitForRuntimeAndMakeItReady(opID)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// when — rotate clientsecret AND move the subaccount to a new global account in one request
+	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true&plan_id=7d55d31d-35ae-4438-bf13-6ffdfa107d9f&service_id=47c9dcbf-ff30-448e-ab36-d3bad66ba281", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"plan_id": "361c511f-f939-4621-b228-d0fb79a1fe15",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "rotated-secret",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				},
+				"globalaccount_id": "new-g-account-id",
+				"subaccount_id": "sub-id",
+				"user_id": "john.smith@email.com"
+			},
+			"parameters": {}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOperationID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOperationID, domain.Succeeded)
+
+	// then — global account moved in the DB
+	gotInstance := suite.GetInstance(iid)
+	assert.Equal(t, "new-g-account-id", gotInstance.GlobalAccountID)
+
+	// then — the SKR Secret holds the rotated clientsecret, no skip-reconciliation label
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"])
+	assert.NotEqual(t, "true", secret.Labels[btpmgrcredentials.SkipReconciliationLabel])
+
+	// then — a subaccount movement action is recorded
+	actions, err := suite.db.Actions().ListActionsByInstanceID(iid)
+	assert.NoError(t, err)
+	var moveActions int
+	for _, a := range actions {
+		if a.Type == pkg.SubaccountMovementActionType {
+			moveActions++
+		}
+	}
+	assert.Equal(t, 1, moveActions, "expected exactly one subaccount movement action")
+}
