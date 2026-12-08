@@ -3,6 +3,7 @@ package update
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -525,6 +527,82 @@ func TestSyncBTPOperatorCredentialsStep_UserManagedSecretThenStableFieldsRealign
 	assert.Equal(t, []byte("rotated-secret"), secret.Data["clientsecret"], "rotated clientsecret must be written on resend")
 	assert.NotEqual(t, "true", secret.Labels[btpmanagercredentials.SkipReconciliationLabel], "skip-reconciliation label must be removed on resend")
 	assert.Contains(t, result.Description, "skip-reconciliation label removed")
+}
+
+func TestSyncBTPOperatorCredentialsStep_WriteFailsThenResendReconciles(t *testing.T) {
+	// Reproduces the DB↔cluster divergence that the always-async behavior guards against:
+	//   - secret on the cluster holds credential set A; the DB also holds A; an update to B arrives
+	//   - the write to the cluster FAILS (we could not reach the cluster), so the secret stays A
+	//     while the DB already holds B — the operation does not finish (it retries)
+	//   - the same credentials B are sent again; this time the write succeeds and the secret
+	//     becomes B, bringing the cluster back in sync with the DB
+	memoryStorage := storage.NewMemoryStorage()
+	scheme := internal.NewSchemeForTests(t)
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
+
+	// secret on the cluster holds credential set A (clientsecret "secret-A")
+	existingSecret := &apicorev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      btpmanagercredentials.BtpManagerSecretName,
+			Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+			Labels:    btpmanagercredentials.BtpManagerLabels,
+		},
+		Data: map[string][]byte{
+			"clientid":     []byte("sample-client-id"),
+			"clientsecret": []byte("secret-A"),
+			"sm_url":       []byte("www.service.manager.url.com"),
+			"tokenurl":     []byte("www.sample.url.com"),
+			"cluster_id":   []byte("cluster-id"),
+		},
+	}
+
+	// interceptor fails the write (Update) while failWrite is true — simulates "cluster unreachable"
+	failWrite := true
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(existingSecret).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				if failWrite {
+					return fmt.Errorf("simulated cluster write failure")
+				}
+				return c.Update(ctx, obj, opts...)
+			},
+		}).
+		Build()
+
+	// operation carries credential set B (clientsecret "secret-B")
+	operation := fixUpdateOperationWithClusterIDAndCredentials()
+	operation.ProvisioningParameters.ErsContext.SMOperatorCredentials.ClientSecret = "secret-B"
+	require.NoError(t, memoryStorage.Operations().InsertOperation(operation))
+	step := NewSyncBTPOperatorCredentialsStep(memoryStorage, kubeconfig.NewFakeK8sClientProvider(k8sClient))
+
+	// when — first run: the write fails, so the step retries and does not finish
+	_, backoff, err := step.Run(operation, fixUpdateLogger())
+
+	// then — the operation is retried (non-zero backoff) and the secret still holds A
+	require.NoError(t, err)
+	assert.NotZero(t, backoff, "a failed cluster write must trigger a retry")
+	secret := &apicorev1.Secret{}
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	assert.Equal(t, []byte("secret-A"), secret.Data["clientsecret"], "secret must still hold A after a failed write")
+
+	// when — the cluster becomes reachable and the same credentials B are resent
+	failWrite = false
+	result, backoff, err := step.Run(operation, fixUpdateLogger())
+
+	// then — the write succeeds, the secret now holds B (cluster back in sync with the DB)
+	require.NoError(t, err)
+	assert.Zero(t, backoff)
+	require.NoError(t, k8sClient.Get(context.Background(), client.ObjectKey{
+		Namespace: btpmanagercredentials.BtpManagerSecretNamespace,
+		Name:      btpmanagercredentials.BtpManagerSecretName,
+	}, secret))
+	assert.Equal(t, []byte("secret-B"), secret.Data["clientsecret"], "resend must reconcile the secret to B")
+	assert.Equal(t, "sap-btp-manager Secret updated with new credentials", result.Description)
 }
 
 func fixUpdateOperationWithClusterIDAndCredentials() internal.Operation {
