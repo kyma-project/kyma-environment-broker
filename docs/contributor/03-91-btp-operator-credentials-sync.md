@@ -13,13 +13,13 @@ Whenever the credentials change, the Secret in the Kyma cluster must be updated 
 * **At update time** - the `Sync_BTP_Operator_Credentials` step of the update operation, described in this document. It reacts immediately to a credentials change in an update request.
 * **Periodically** - the Runtime Reconciler Job, which runs on a configurable interval (set to 24 hours) and restores the Secret to match the credentials stored in the KEB database if it has been changed or deleted in the Kyma cluster. See [Runtime Reconciler](07-10-runtime-reconciler.md).
 
-The Secret stores five keys: `clientid`, `clientsecret`, `sm_url`, `tokenurl`, and `cluster_id`. KEB generates the `cluster_id`, which is stable for the lifetime of the instance. `xsappname` is part of the credentials in the database but is not written to the Secret.
+The Secret stores five keys: `clientid`, `clientsecret`, `sm_url`, `tokenurl` (populated from the `url` credential field), and `cluster_id`. KEB generates the `cluster_id`, which is stable for the lifetime of the instance. `xsappname` is part of the credentials in the database but is not written to the Secret.
 
 ## When the Synchronization Runs
 
 The synchronization runs as part of the `Sync_BTP_Operator_Credentials` step in the `btp-operator` stage of the update operation. It runs only when the update request carries `sm_operator_credentials` in its context, gated by the `WhenSMOperatorCredentialsProvided` condition.
 
-Because the presence of `sm_operator_credentials` in the context marks the request as a real update (see [SAP BTP, Kyma Runtime Updates](../user/03-25-runtime-updates.md)), a credentials-only `PATCH` still creates an asynchronous update operation (HTTP `202`), even when no `parameters` change. The step then reconciles the Secret in the Kyma cluster.
+Because the presence of `sm_operator_credentials` in the context marks the request as a real update (see [SAP BTP, Kyma Runtime Updates](../user/03-25-runtime-updates.md)), a credentials-only `PATCH` still creates an asynchronous update operation (HTTP `202`), even when no `parameters` change and even when the submitted credentials are identical to those already stored. This is deliberate: matching stored credentials does not guarantee that the Secret in the Kyma cluster is in sync, because an earlier synchronization might have skipped the Secret (for example, due to the `kyma-project.io/skip-reconciliation` label) or failed to write it. The step then reconciles the Secret in the Kyma cluster.
 
 ## Synchronization Logic
 

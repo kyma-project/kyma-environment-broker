@@ -2654,6 +2654,52 @@ func TestUpdateWithSMCredentialsAlwaysCreatesOperation(t *testing.T) {
 	assert.True(t, updateSpec.IsAsync, "credentials update must create an operation even when credentials are unchanged")
 }
 
+func TestUpdateWithSMCredentialsRequiresAsync(t *testing.T) {
+	// A credentials update must run asynchronously. When the client does not accept an incomplete
+	// (asynchronous) response, the broker must reject the request with ErrAsyncRequired rather than
+	// creating an operation or answering synchronously.
+	initialParams := pkg.ProvisioningParametersDTO{}
+	require.NoError(t, json.Unmarshal([]byte(`{"machineType":"m5.xlarge","region":"eu-west-1"}`), &initialParams))
+	instance := fixture.FixInstance(instanceID)
+	instance.ServicePlanID = broker.AWSPlanID
+	provisioningOperation := fixProvisioningOperation("provisioning01")
+	provisioningOperation.ProvisioningParameters.Parameters = initialParams
+	provisioningOperation.ProvisioningParameters.ErsContext.SMOperatorCredentials = &internal.ServiceManagerOperatorCredentials{
+		ClientID:          "original-cid",
+		ClientSecret:      "original-secret",
+		ServiceManagerURL: "https://sm.original",
+		URL:               "https://token.original",
+	}
+	instance.Parameters = provisioningOperation.ProvisioningParameters
+	st := storage.NewMemoryStorage()
+	require.NoError(t, st.Instances().Insert(instance))
+	require.NoError(t, st.Operations().InsertOperation(provisioningOperation))
+
+	handler := &handler{}
+	q := &automock.Queue{}
+	kcBuilder := &kcMock.KcBuilder{}
+	kcBuilder.On("GetServerURL", mock.Anything).Return("https://kcp.example.com", nil)
+
+	svc := broker.NewUpdate(broker.Config{SyncEmptyUpdateResponseEnabled: true}, st, handler, true, true, false, q, broker.PlansConfig{},
+		fixValueProvider(t), fixLogger(), dashboardConfig, kcBuilder, fakeKcpK8sClient, newProviderSpec(t), newPlanSpec(t), imConfigFixture, newSchemaService(t), nil, nil, nil, nil, nil, nil, blocklist.OperationBlocklist{})
+
+	// when — credentials update with asyncAllowed=false
+	_, err := svc.Update(context.Background(), instanceID, domain.UpdateDetails{
+		PlanID: broker.AWSPlanID,
+		RawContext: json.RawMessage(`{"sm_operator_credentials":{
+			"clientid":     "rotated-cid",
+			"clientsecret": "rotated-secret",
+			"sm_url":       "https://sm.original",
+			"url":          "https://token.original"
+		}}`),
+	}, false)
+
+	// then — rejected with ErrAsyncRequired; no operation enqueued
+	require.Error(t, err)
+	assert.Equal(t, apiresponses.ErrAsyncRequired, err)
+	q.AssertNotCalled(t, "Add", mock.Anything)
+}
+
 func TestUpdateWithoutOperationDependsOnLastOperation(t *testing.T) {
 	for tn, tc := range map[string]struct {
 		lastOperationState domain.LastOperationState

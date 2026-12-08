@@ -5753,6 +5753,48 @@ func provisionInstanceWithInitialBTPCredentials(t *testing.T, suite *BrokerSuite
 	return iid
 }
 
+func TestUpdateBTPCredentials_ClusterIDStableAcrossUpdates(t *testing.T) {
+	// The cluster_id is generated once during provisioning (for an instance with SM credentials)
+	// and must stay the same across subsequent credential updates — the update step reads it, it
+	// never regenerates it. This guards against a regression where an update would mint a new
+	// cluster_id and detach the Secret from the one stored in the KEB database.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	// cluster_id written at provisioning
+	secretProvisioned := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	clusterID := secretProvisioned.Data["cluster_id"]
+	require.NotEmpty(t, clusterID, "provisioning with credentials must write a cluster_id")
+
+	rotate := func(newSecret string) {
+		resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+			fmt.Sprintf(`{
+				"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+				"context": {
+					"sm_operator_credentials": {
+						"clientid": "cid",
+						"clientsecret": %q,
+						"url": "https://token.url",
+						"sm_url": "https://sm.url"
+					}
+				}
+			}`, newSecret))
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusAccepted, resp.StatusCode)
+		suite.WaitForOperationState(suite.DecodeOperationID(resp), domain.Succeeded)
+	}
+
+	// two successive credential rotations
+	rotate("rotated-secret-1")
+	secretAfter1 := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, clusterID, secretAfter1.Data["cluster_id"], "cluster_id must be stable after the first credential update")
+
+	rotate("rotated-secret-2")
+	secretAfter2 := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, clusterID, secretAfter2.Data["cluster_id"], "cluster_id must be stable after the second credential update")
+}
+
 func TestUpdateBTPCredentials_MinimalOSBPayload_PartialRotation_SecretUpdatedFieldsPreserved(t *testing.T) {
 	// Minimal OSB PATCH (service_id + context only, no plan_id/parameters) rotating only clientsecret.
 	// The other credential fields must be preserved from the DB and the Secret updated on the SKR.
