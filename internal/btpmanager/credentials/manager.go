@@ -177,27 +177,14 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 	runMgr.k8sClientProvider = cached
 	s = &runMgr
 
-	// Build per-runtimeID mutexes before starting workers so that instances sharing
-	// the same SKR cluster are serialized — prevents concurrent Get/Create/Update races
-	// on the sap-btp-manager secret while retaining parallelism across different runtimes.
-	runtimeLocks := make(map[string]*sync.Mutex, len(instances))
-	for _, instance := range instances {
-		if _, ok := runtimeLocks[instance.RuntimeID]; !ok {
-			runtimeLocks[instance.RuntimeID] = &sync.Mutex{}
-		}
-	}
-
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for instance := range work {
-				mu := runtimeLocks[instance.RuntimeID]
-				mu.Lock()
 				time.Sleep(jobReconciliationDelay)
 				updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
-				mu.Unlock()
 				results <- result{instance: instance, updated: updated, skipped: skipped, skipDiff: skipDiff, err: err}
 			}
 		}()
