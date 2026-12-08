@@ -7111,3 +7111,47 @@ func TestUpdateBTPCredentials_CredentialsAndSubaccountMove(t *testing.T) {
 	}
 	assert.Equal(t, 1, moveActions, "expected exactly one subaccount movement action")
 }
+
+func TestUpdateBTPCredentials_DBAheadOfCluster_ResendReconcilesSecret(t *testing.T) {
+	// Models the DB↔cluster divergence that the always-async behavior guards against: the DB holds
+	// credentials B while the cluster-side secret still holds A (as if an earlier sync stored the
+	// credentials in the DB but never reached the cluster). Resending the same credentials B must
+	// create a 202 operation and reconcile the secret to B.
+	suite := NewBrokerSuiteTest(t)
+	defer suite.TearDown()
+	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
+
+	// baseline — the cluster secret holds credential set A (clientsecret "old-secret")
+	secret := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	require.Equal(t, []byte("old-secret"), secret.Data["clientsecret"])
+
+	// put the DB ahead of the cluster: store credential set B in the instance without touching the
+	// cluster secret, simulating a previous update that persisted B but did not reach the cluster
+	instance := suite.GetInstance(iid)
+	require.NotNil(t, instance.Parameters.ErsContext.SMOperatorCredentials)
+	instance.Parameters.ErsContext.SMOperatorCredentials.ClientSecret = "secret-B"
+	_, err := suite.db.Instances().Update(*instance)
+	require.NoError(t, err)
+
+	// when — resend the credentials that are already in the DB (B)
+	resp := suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
+		`{
+			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
+			"context": {
+				"sm_operator_credentials": {
+					"clientid": "cid",
+					"clientsecret": "secret-B",
+					"url": "https://token.url",
+					"sm_url": "https://sm.url"
+				}
+			}
+		}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusAccepted, resp.StatusCode)
+	opID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(opID, domain.Succeeded)
+
+	// then — the cluster secret is reconciled to B
+	secret = suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
+	assert.Equal(t, []byte("secret-B"), secret.Data["clientsecret"], "the secret must be reconciled to the credentials stored in the DB")
+}
