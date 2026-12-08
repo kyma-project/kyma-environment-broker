@@ -2537,8 +2537,10 @@ func TestUpdateNetworkFilterForExternal(t *testing.T) {
 		}`)
 	defer func() { _ = resp.Body.Close() }()
 
-	// then
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	// then — the request carries sm_operator_credentials, so an operation is created (202)
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
 
 	suite.AssertNetworkFiltering(instance.InstanceID, false, false)
 	instance2 := suite.GetInstance(id)
@@ -5781,8 +5783,9 @@ func TestUpdateBTPCredentials_MinimalOSBPayload_PartialRotation_SecretUpdatedFie
 }
 
 func TestUpdateBTPCredentials_MinimalOSBPayload_NoChange_SecretNotWritten(t *testing.T) {
-	// Minimal OSB PATCH resending the identical credentials. With syncEmptyUpdateResponseEnabled,
-	// nothing changed, so the broker responds synchronously (HTTP 200) and the Secret is not rewritten.
+	// Minimal OSB PATCH resending the identical credentials. A request carrying
+	// sm_operator_credentials always creates an operation (HTTP 202) so the cluster-side Secret is
+	// reconciled; the idempotent sync step finds it already up to date and does not rewrite it.
 	suite := NewBrokerSuiteTest(t)
 	defer suite.TearDown()
 	iid := provisionInstanceWithInitialBTPCredentials(t, suite)
@@ -5803,7 +5806,9 @@ func TestUpdateBTPCredentials_MinimalOSBPayload_NoChange_SecretNotWritten(t *tes
 			}
 		}`)
 	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
 
 	// then — the Secret on the SKR was not rewritten
 	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
@@ -5967,7 +5972,8 @@ func TestUpdateBTPCredentials_NoWriteWhenUnchanged(t *testing.T) {
 	rvBefore := secretBefore.ResourceVersion
 
 	// when — PATCH with the same credentials (no rotation)
-	// KEB detects no change and returns 200 (synchronous no-op) — no operation is queued
+	// A request carrying sm_operator_credentials always creates an operation (202) so the
+	// cluster-side Secret is reconciled; the idempotent sync step then leaves it untouched.
 	resp = suite.CallAPI("PATCH", fmt.Sprintf("oauth/cf-eu10/v2/service_instances/%s?accepts_incomplete=true", iid),
 		`{
 			"service_id": "47c9dcbf-ff30-448e-ab36-d3bad66ba281",
@@ -5984,10 +5990,11 @@ func TestUpdateBTPCredentials_NoWriteWhenUnchanged(t *testing.T) {
 			}
 		}`)
 	defer func() { _ = resp.Body.Close() }()
-	// KEB returns 200 (no-op) when nothing changed — no new operation is created
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+	updateOpID := suite.DecodeOperationID(resp)
+	suite.WaitForOperationState(updateOpID, domain.Succeeded)
 
-	// then — secret ResourceVersion is unchanged (no write to SKR)
+	// then — secret ResourceVersion is unchanged (the sync step wrote nothing)
 	secretAfter := suite.GetSKRSecret(btpmgrcredentials.BtpManagerSecretNamespace, btpmgrcredentials.BtpManagerSecretName)
 	assert.Equal(t, rvBefore, secretAfter.ResourceVersion, "secret should not have been written when credentials are unchanged")
 }
