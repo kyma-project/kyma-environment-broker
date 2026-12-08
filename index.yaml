@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   keb:
   - apiVersion: v2
+    appVersion: 1.35.40
+    created: "2026-12-08T13:52:37.938349423Z"
+    description: Kyma Environment Broker Helm chart for Kubernetes
+    digest: 26ef115d566dd9f394512fbc8daa4e9020635a96668da58acbefbc8ab3d7d52b
+    name: keb
+    type: application
+    urls:
+    - https://github.com/kyma-project/kyma-environment-broker/releases/download/1.35.40/keb-1.35.40.tgz
+    version: 1.35.40
+  - apiVersion: v2
     appVersion: 1.35.39
     created: "2026-12-07T10:30:33.567754909Z"
     description: Kyma Environment Broker Helm chart for Kubernetes
@@ -5081,4 +5091,4 @@ entries:
     urls:
     - https://github.com/kyma-project/kyma-environment-broker/releases/download/1.2.6/keb-1.2.6.tgz
     version: 1.2.6
-generated: "2026-12-07T10:30:33.564180529Z"
+generated: "2026-12-08T13:52:37.934509265Z"
