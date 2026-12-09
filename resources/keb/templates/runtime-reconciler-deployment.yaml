@@ -112,8 +112,6 @@ spec:
               value: "{{ .Values.runtimeReconciler.jobEnabled }}"
             - name: RUNTIME_RECONCILER_JOB_INTERVAL
               value: "{{ .Values.runtimeReconciler.jobInterval }}"
-            - name: RUNTIME_RECONCILER_JOB_RECONCILIATION_DELAY
-              value: "{{ .Values.runtimeReconciler.jobReconciliationDelay }}"
             - name: RUNTIME_RECONCILER_METRICS_PORT
               value: {{ .Values.runtimeReconciler.metricsPort | quote }}
         {{- if and (eq .Values.global.database.embedded.enabled false) (eq .Values.global.database.cloudsqlproxy.enabled false)}}

@@ -9,7 +9,6 @@ import (
 	"os"
 	"sync"
 	"testing"
-	"time"
 
 	"k8s.io/apimachinery/pkg/api/errors"
 
@@ -35,7 +34,6 @@ const (
 	expectedRejectedInstancesCount = 1
 	expectedAllInstancesCount      = expectedInstancesCount + expectedRejectedInstancesCount
 	credentialsLen                 = 16
-	jobReconciliationDelay         = time.Second * 0
 )
 
 var (
@@ -85,7 +83,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 
 		t.Run("reconcile when all secrets are not set", func(t *testing.T) {
 			environment.assertAllSecretsNotExists()
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
 			assert.Equal(t, expectedInstancesCount, stats.updatedCnt)
@@ -98,7 +96,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 		// TODO all following test cases depend on the previous one - remove this dependency
 		t.Run("reconcile when all secrets are correct", func(t *testing.T) {
 			environment.assertAllSecretDataAreSet()
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)
 			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
@@ -113,7 +111,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			skrs := environment.getSkrsForSimulateChange([]int{})
 			environment.simulateSecretChangeOnSkr(skrs)
 			environment.assertAllSecretDataAreSet()
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)
 			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
@@ -131,7 +129,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			skrs := environment.getSkrsForSimulateChange(testDataIndexes)
 			environment.simulateSecretChangeOnSkr(skrs)
 			environment.assertAllSecretDataAreSet()
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)
 			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
@@ -158,7 +156,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.assertAllSecretDataAreSet()
 
 			// when we reconcile
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			// then
@@ -177,7 +175,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.setClusterID(skrToBeSkipped[0].Config, "custom-cluster-id")
 
 			// when we reconcile again
-			stats, err = environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err = environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)
@@ -192,7 +190,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.removeSecretFromSkr(skrToBeSkipped[0].Config)
 
 			// when we reconcile
-			stats, err = environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err = environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			// then
@@ -224,7 +222,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.assertAllSecretDataAreSet()
 
 			// when we reconcile
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			// then
@@ -243,7 +241,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.setClusterID(skrToBeSkipped[0].Config, "custom-cluster-id")
 
 			// when we reconcile again
-			stats, err = environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err = environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)
@@ -258,7 +256,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.labelSecret(skrToBeSkipped[0].Config, SkipReconciliationLabel, "false")
 			// when we reconcile
 
-			stats, err = environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err = environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			// then
@@ -285,7 +283,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.simulateSecretChangeOnSkr(skrs)
 			environment.assertAllSecretDataAreSet()
 
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 
 			environment.assertNumberOfInstancesInDb(expectedAllInstancesCount)

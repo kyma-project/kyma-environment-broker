@@ -654,8 +654,6 @@ runtimeReconciler:
   jobEnabled: true
   # Interval (in minutes) between reconciliation job runs.
   jobInterval: 1440
-  # Delay before starting reconciliation after job trigger.
-  jobReconciliationDelay: 1s
   # Port on which the reconciler exposes Prometheus metrics.
   metricsPort: 8081
   deploymentAnnotations: {}

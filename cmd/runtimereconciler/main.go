@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -19,13 +18,12 @@ import (
 )
 
 type Config struct {
-	Database               storage.Config
-	Events                 events.Config
-	DryRun                 bool   `envconfig:"default=true"`
-	JobEnabled             bool   `envconfig:"default=false"`
-	JobInterval            int    `envconfig:"default=24"`
-	JobReconciliationDelay string `envconfig:"default=0s"`
-	MetricsPort            string `envconfig:"default=8081"`
+	Database    storage.Config
+	Events      events.Config
+	DryRun      bool   `envconfig:"default=true"`
+	JobEnabled  bool   `envconfig:"default=false"`
+	JobInterval int    `envconfig:"default=24"`
+	MetricsPort string `envconfig:"default=8081"`
 }
 
 const AppPrefix = "runtime_reconciler"
@@ -50,10 +48,6 @@ func main() {
 		logs.Info("job disabled, module stopped.")
 		return
 	}
-	jobReconciliationDelay, err := time.ParseDuration(cfg.JobReconciliationDelay)
-	if err != nil {
-		fatalOnError(err, logs)
-	}
 
 	logs.Info(fmt.Sprintf("runtime-reconciler running as dry run? %t", cfg.DryRun))
 
@@ -75,7 +69,7 @@ func main() {
 
 	btpManagerCredentialsJob := btpmanager.NewJob(btpOperatorManager, logs, metricsRegistry, cfg.MetricsPort, AppPrefix)
 	logs.Info(fmt.Sprintf("runtime-reconciler created job every %d m", cfg.JobInterval))
-	btpManagerCredentialsJob.Start(cfg.JobInterval, jobReconciliationDelay)
+	btpManagerCredentialsJob.Start(cfg.JobInterval)
 
 	<-ctx.Done()
 }
