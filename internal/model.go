@@ -139,6 +139,10 @@ type Operation struct {
 	// UPDATING
 	UpdatingParameters UpdatingParametersDTO `json:"updating_parameters"`
 
+	// RequestedBTPCredentialsUpdate is true when the update request itself supplied
+	// sm_operator_credentials, as opposed to them being inherited from the stored context.
+	RequestedBTPCredentialsUpdate bool `json:"requested_btp_credentials_update,omitempty"`
+
 	// UpdatedPlanID is used to store the plan ID if the plan has been changed, "" if not changed
 	UpdatedPlanID string `json:"updated_plan_id,omitempty"`
 
