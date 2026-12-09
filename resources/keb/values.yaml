@@ -770,8 +770,6 @@ vmscrapes:
 # =================================================
 # VSO Secrets Settings
 # =================================================
-# Please read the documentation at:
-# https://pages.github.tools.sap/kyma/docusaurus-docs/kyma/cicd/argocd/secrets.
 vsoSecrets:
   secrets:
     cis-v2:
