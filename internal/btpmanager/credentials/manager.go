@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/kyma-project/kyma-environment-broker/internal"
 	"github.com/kyma-project/kyma-environment-broker/internal/kubeconfig"
@@ -73,41 +72,6 @@ func NewManager(ctx context.Context, kcpK8sClient client.Client, instanceDb stor
 	}
 }
 
-// cachedK8sClientProvider wraps a K8sClientProvider with an in-memory cache that lives
-// only for the duration of a single reconciliation run. Keyed by runtimeID so that each
-// SKR cluster gets its client built once per run instead of once per instance.
-// A per-entry mutex serialises construction for the same runtimeID while allowing
-// different runtimes to initialise concurrently.
-type cachedK8sClientProvider struct {
-	delegate K8sClientProvider
-	cache    sync.Map // runtimeID → *k8sClientEntry
-}
-
-type k8sClientEntry struct {
-	mu     sync.Mutex
-	client client.Client
-}
-
-func newCachedK8sClientProvider(delegate K8sClientProvider) *cachedK8sClientProvider {
-	return &cachedK8sClientProvider{delegate: delegate}
-}
-
-func (c *cachedK8sClientProvider) K8sClientForRuntimeID(runtimeID string) (client.Client, error) {
-	v, _ := c.cache.LoadOrStore(runtimeID, &k8sClientEntry{})
-	entry := v.(*k8sClientEntry)
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-	if entry.client != nil {
-		return entry.client, nil
-	}
-	cl, err := c.delegate.K8sClientForRuntimeID(runtimeID)
-	if err != nil {
-		return nil, err
-	}
-	entry.client = cl
-	return cl, nil
-}
-
 func (s *Manager) MatchInstance(kymaName string) (*internal.Instance, error) {
 	kyma := &unstructured.Unstructured{}
 	kyma.SetGroupVersionKind(KymaGvk)
@@ -144,7 +108,7 @@ type SkipDiff struct {
 	diffOther     bool // any of clientid, clientsecret, tokenurl differs while cluster_id and sm_url match
 }
 
-func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Metrics) (ReconcileStats, error) {
+func (s *Manager) ReconcileAll(metrics *Metrics) (ReconcileStats, error) {
 	const workers = 16
 
 	instances, err := s.GetReconcileCandidates()
@@ -169,21 +133,12 @@ func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Me
 
 	results := make(chan result, len(instances))
 
-	// Build a per-run cached provider to avoid repeated TLS handshakes to the same SKR.
-	// Use a run-local copy of the manager so the cache is never installed on the shared
-	// receiver — this is safe even if two runs somehow overlap.
-	cached := newCachedK8sClientProvider(s.k8sClientProvider)
-	runMgr := *s
-	runMgr.k8sClientProvider = cached
-	s = &runMgr
-
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for instance := range work {
-				time.Sleep(jobReconciliationDelay)
 				updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
 				results <- result{instance: instance, updated: updated, skipped: skipped, skipDiff: skipDiff, err: err}
 			}
