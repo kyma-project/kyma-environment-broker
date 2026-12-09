@@ -253,7 +253,6 @@
 | runtimeReconciler.<br>enabled | Enables or disables the Runtime Reconciler deployment. | `True` |
 | runtimeReconciler.<br>jobEnabled | If true, enables the periodic reconciliation job. | `True` |
 | runtimeReconciler.<br>jobInterval | Interval (in minutes) between reconciliation job runs. | `1440` |
-| runtimeReconciler.<br>jobReconciliationDelay | Delay before starting reconciliation after job trigger. | `1s` |
 | runtimeReconciler.<br>metricsPort | Port on which the reconciler exposes Prometheus metrics. | `8081` |
 | serviceBindingCleanup.<br>dryRun | If true, the Job only logs what would be deleted without actually removing any bindings. | `False` |
 | serviceBindingCleanup.<br>enabled | If true, enables the Service Binding Cleanup CronJob. | `True` |
