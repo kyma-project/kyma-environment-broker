@@ -151,6 +151,23 @@ func Test_OperationManager_LastError(t *testing.T) {
 	})
 }
 
+func Test_OperationManager_OperationFailed_PresetLastError(t *testing.T) {
+	t.Run("when operation.LastError is pre-set, Component and Reason are preserved", func(t *testing.T) {
+		memory := storage.NewMemoryStorage()
+		operations := memory.Operations()
+		opManager := NewOperationManager(operations, "some_step", kebErr.AccountPoolDependency)
+		op := internal.Operation{}
+		op.LastError = kebErr.LastError{Component: kebErr.K8sDependency, Reason: "Unauthorized"}
+		err := operations.InsertOperation(op)
+		require.NoError(t, err)
+		op, _, _ = opManager.OperationFailed(op, "friendly message", fmt.Errorf("technical err"), fixLogger())
+		assert.EqualValues(t, kebErr.K8sDependency, op.LastError.GetComponent())
+		assert.EqualValues(t, "technical err", op.LastError.Error())
+		assert.EqualValues(t, kebErr.Reason("Unauthorized"), op.LastError.GetReason())
+		assert.EqualValues(t, "some_step", op.LastError.GetStep())
+	})
+}
+
 func fixLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,

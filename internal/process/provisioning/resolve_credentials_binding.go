@@ -64,9 +64,11 @@ func (s *ResolveCredentialsBindingStep) Run(operation internal.Operation, log *s
 		if lastErr, ok := err.(kebError.LastError); ok && lastErr.Component == kebError.AccountPoolDependency {
 			msg = lastErr.Message
 			log.Warn(lastErr.Message, "details", err.Error())
+			operation.LastError = lastErr
 		} else {
 			classified := kebError.ReasonForError(err, s.Name())
 			log.Error("failed to resolve credentials binding", "reason", classified.Reason, "component", classified.Component, "details", err.Error())
+			operation.LastError = classified
 		}
 		return s.operationManager.RetryOperation(operation, msg, err, s.stepRetryTuple.Interval, s.stepRetryTuple.Timeout, log)
 	}

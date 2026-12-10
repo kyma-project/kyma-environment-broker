@@ -68,11 +68,21 @@ func (om *OperationManager) OperationSucceeded(operation internal.Operation, des
 	return om.update(operation, domain.Succeeded, description, log)
 }
 
-// OperationFailed marks the operation as failed and returns status of the operation's update
+// OperationFailed marks the operation as failed and returns status of the operation's update.
+// If operation.LastError is already populated (Component is non-empty), its Component and Reason
+// are preserved as-is. This allows callers to pre-classify errors before delegating to
+// RetryOperation, so the final LastError reflects the actual error source rather than the step's
+// default component.
 func (om *OperationManager) OperationFailed(operation internal.Operation, description string, err error, log *slog.Logger) (internal.Operation, time.Duration, error) {
+	component := om.component
+	reason := kebErr.Reason(description)
+	if operation.LastError.Component != "" {
+		component = operation.LastError.Component
+		reason = operation.LastError.Reason
+	}
 	operation.LastError = kebErr.LastError{
-		Reason:    kebErr.Reason(description),
-		Component: om.component,
+		Reason:    reason,
+		Component: component,
 		Step:      om.step,
 	}
 	if err != nil {

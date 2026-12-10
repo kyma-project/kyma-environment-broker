@@ -8,8 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kyma-project/kyma-environment-broker/common/gardener"
 	"github.com/kyma-project/kyma-environment-broker/common/hyperscaler/rules"
+	kebError "github.com/kyma-project/kyma-environment-broker/internal/error"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
+	k8sTesting "k8s.io/client-go/testing"
 
 	"github.com/kyma-project/kyma-environment-broker/common/hyperscaler/multiaccount"
 	pkg "github.com/kyma-project/kyma-environment-broker/common/runtime"
@@ -1204,4 +1209,74 @@ func createRulesService(t *testing.T) *rules.RulesService {
 	require.NoError(t, err)
 
 	return rs
+}
+
+func TestResolveCredentialsBindingStep_LastErrorClassification(t *testing.T) {
+	rulesService := createRulesService(t)
+	immediateTimeout := internal.RetryTuple{
+		Timeout:  -1 * time.Second,
+		Interval: 1 * time.Second,
+	}
+	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	newOperation := func(t *testing.T, brokerStorage storage.BrokerStorage, operationName, instanceID string) internal.Operation {
+		t.Helper()
+		op := fixture.FixProvisioningOperation(operationName, instanceID, fixture.WithProvider(string(pkg.AWS)))
+		op.ProvisioningParameters.PlanID = broker.AWSPlanID
+		op.ProvisioningParameters.ErsContext.GlobalAccountID = "new-tenant"
+		op.ProvisioningParameters.PlatformRegion = "cf-eu11"
+		op.ProviderValues = &internal.ProviderValues{ProviderType: "aws"}
+		require.NoError(t, brokerStorage.Operations().InsertOperation(op))
+		inst := fixture.FixInstance(instanceID)
+		inst.SubscriptionSecretName = ""
+		require.NoError(t, brokerStorage.Instances().Insert(inst))
+		return op
+	}
+
+	t.Run("no subscription available: component=account-pool", func(t *testing.T) {
+		brokerStorage := storage.NewMemoryStorage()
+		gardenerClient := fixture.CreateGardenerClientWithCredentialsBindings()
+		op := newOperation(t, brokerStorage, "op-no-sub", "inst-no-sub")
+
+		step := NewResolveCredentialsBindingStep(brokerStorage, gardenerClient, rulesService, immediateTimeout, disabledMultiAccountConfig())
+		op, _, err := step.Run(op, log)
+
+		require.Error(t, err)
+		assert.Equal(t, kebError.AccountPoolDependency, op.LastError.Component)
+	})
+
+	t.Run("gardener Unauthorized (invalid credentials): component=k8s client - keb, reason=Unauthorized", func(t *testing.T) {
+		brokerStorage := storage.NewMemoryStorage()
+		fakeClient := gardener.NewDynamicFakeClient()
+		fakeClient.Fake.PrependReactor("list", "*", func(action k8sTesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("invalid credentials")
+		})
+		gardenerClient := gardener.NewClient(fakeClient, "garden-test")
+		op := newOperation(t, brokerStorage, "op-unauth", "inst-unauth")
+
+		step := NewResolveCredentialsBindingStep(brokerStorage, gardenerClient, rulesService, immediateTimeout, disabledMultiAccountConfig())
+		op, _, err := step.Run(op, log)
+
+		require.Error(t, err)
+		assert.Equal(t, kebError.K8sDependency, op.LastError.Component)
+		assert.Equal(t, kebError.Reason("Unauthorized"), op.LastError.Reason)
+	})
+
+	t.Run("gardener network error: component=keb (non-k8s error)", func(t *testing.T) {
+		brokerStorage := storage.NewMemoryStorage()
+		fakeClient := gardener.NewDynamicFakeClient()
+		fakeClient.Fake.PrependReactor("list", "*", func(action k8sTesting.Action) (bool, runtime.Object, error) {
+			return true, nil, fmt.Errorf("dial tcp: connection refused")
+		})
+		gardenerClient := gardener.NewClient(fakeClient, "garden-test")
+		op := newOperation(t, brokerStorage, "op-net", "inst-net")
+
+		step := NewResolveCredentialsBindingStep(brokerStorage, gardenerClient, rulesService, immediateTimeout, disabledMultiAccountConfig())
+		op, _, err := step.Run(op, log)
+
+		require.Error(t, err)
+		// Plain network errors are not k8s APIStatus errors; ReasonForError classifies them as KEBDependency.
+		// The important thing is that the component is NOT account-pool.
+		assert.NotEqual(t, kebError.AccountPoolDependency, op.LastError.Component)
+	})
 }
