@@ -63,10 +63,10 @@ func (s *ResolveCredentialsBindingStep) Run(operation internal.Operation, log *s
 		// Case if there are no unassigned secrets, we want to use the error message defined in the step instead of the generic one from the error type
 		if lastErr, ok := err.(kebError.LastError); ok && lastErr.Component == kebError.AccountPoolDependency {
 			msg = lastErr.Message
-			log.Warn("no subscription available", "details", err.Error())
+			log.Warn(lastErr.Message, "details", err.Error())
 		} else {
 			classified := kebError.ReasonForError(err, s.Name())
-			log.Error("cannot reach Gardener", "reason", classified.Reason, "component", classified.Component, "details", err.Error())
+			log.Error("failed to resolve credentials binding", "reason", classified.Reason, "component", classified.Component, "details", err.Error())
 		}
 		return s.operationManager.RetryOperation(operation, msg, err, s.stepRetryTuple.Interval, s.stepRetryTuple.Timeout, log)
 	}
