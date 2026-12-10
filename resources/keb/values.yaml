@@ -50,31 +50,31 @@ global:
       path: europe-docker.pkg.dev/kyma-project/prod
     kyma_environment_broker:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_broker_schema_migrator:
       dir:
-      version: 1.35.39
+      version: 1.35.41
     kyma_environments_subaccount_cleanup_job:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_expirator_job:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_deprovision_retrigger_job:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_runtime_reconciler:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_subaccount_sync:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
     kyma_environment_service_binding_cleanup_job:
       dir:
-      version: 1.35.39
+      version: 1.35.41
     kyma_environment_analytics:
       dir:
-      version: "1.35.39"
+      version: "1.35.41"
       repository: ""
       tag: ""
   ingress:
@@ -654,8 +654,6 @@ runtimeReconciler:
   jobEnabled: true
   # Interval (in minutes) between reconciliation job runs.
   jobInterval: 1440
-  # Delay before starting reconciliation after job trigger.
-  jobReconciliationDelay: 1s
   # Port on which the reconciler exposes Prometheus metrics.
   metricsPort: 8081
   deploymentAnnotations: {}
@@ -772,8 +770,6 @@ vmscrapes:
 # =================================================
 # VSO Secrets Settings
 # =================================================
-# Please read the documentation at:
-# https://pages.github.tools.sap/kyma/docusaurus-docs/kyma/cicd/argocd/secrets.
 vsoSecrets:
   secrets:
     cis-v2:

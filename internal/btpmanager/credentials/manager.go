@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
-	"time"
+	"sync"
 
 	"github.com/kyma-project/kyma-environment-broker/internal"
 	"github.com/kyma-project/kyma-environment-broker/internal/kubeconfig"
@@ -37,7 +37,7 @@ const (
 	keb                     = "kcp-kyma-environment-broker"
 	kcpNamespace            = "kcp-system"
 	instanceIdLabel         = "kyma-project.io/instance-id"
-	skipReconciliationLabel = "kyma-project.io/skip-reconciliation"
+	SkipReconciliationLabel = "kyma-project.io/skip-reconciliation"
 )
 
 const (
@@ -108,61 +108,89 @@ type SkipDiff struct {
 	diffOther     bool // any of clientid, clientsecret, tokenurl differs while cluster_id and sm_url match
 }
 
-func (s *Manager) ReconcileAll(jobReconciliationDelay time.Duration, metrics *Metrics) (ReconcileStats, error) {
+func (s *Manager) ReconcileAll(metrics *Metrics) (ReconcileStats, error) {
+	const workers = 16
+
 	instances, err := s.GetReconcileCandidates()
 	if err != nil {
 		return ReconcileStats{}, err
 	}
-	s.logger.Info(fmt.Sprintf("processing %d instances as candidates", len(instances)))
+	s.logger.Info(fmt.Sprintf("processing %d instances as candidates with %d workers", len(instances), workers))
+
+	type result struct {
+		instance internal.Instance
+		updated  bool
+		skipped  bool
+		skipDiff SkipDiff
+		err      error
+	}
+
+	work := make(chan internal.Instance, len(instances))
+	for _, inst := range instances {
+		work <- inst
+	}
+	close(work)
+
+	results := make(chan result, len(instances))
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for instance := range work {
+				updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
+				results <- result{instance: instance, updated: updated, skipped: skipped, skipDiff: skipDiff, err: err}
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
 
 	updateDone, updateNotDoneDueError, updateNotDoneDueOkState, skippedCount := 0, 0, 0, 0
 	skippedDiffClusterIDSameSmURL, skippedDiffClusterIDDiffSmURL, skippedSameClusterIDDiffSmURL, skippedSameClusterIDSameSmURLOtherDiff := 0, 0, 0, 0
 	skippedSameClientIDSameSMUrl, skippedDiffClientId, skippedSMUrl := 0, 0, 0
 	skippedDiffClusterIDSameSmURLSameClientID := 0
-	for _, instance := range instances {
-		time.Sleep(jobReconciliationDelay)
-		updated, skipped, skipDiff, err := s.ReconcileSecretForInstance(&instance)
-		if err != nil {
-			s.logger.Error(fmt.Sprintf("while doing update, for instance: %s, %s", instance.InstanceID, err))
+	for r := range results {
+		if r.err != nil {
+			s.logger.Error(fmt.Sprintf("while doing update, for instance: %s, %s", r.instance.InstanceID, r.err))
 			updateNotDoneDueError++
 			continue
 		}
-		s.updateMetrics(metrics, instance, skipped)
-		if skipped {
-			s.logger.Info(fmt.Sprintf("skipping instance %s", instance.InstanceID))
+		s.updateMetrics(metrics, r.instance, r.skipped)
+		if r.skipped {
+			s.logger.Info(fmt.Sprintf("skipping instance %s", r.instance.InstanceID))
 			skippedCount++
 			switch {
-			case skipDiff.diffClusterID && !skipDiff.diffSmURL:
+			case r.skipDiff.diffClusterID && !r.skipDiff.diffSmURL:
 				skippedDiffClusterIDSameSmURL++
-			case skipDiff.diffClusterID && skipDiff.diffSmURL:
+			case r.skipDiff.diffClusterID && r.skipDiff.diffSmURL:
 				skippedDiffClusterIDDiffSmURL++
-			case !skipDiff.diffClusterID && skipDiff.diffSmURL:
+			case !r.skipDiff.diffClusterID && r.skipDiff.diffSmURL:
 				skippedSameClusterIDDiffSmURL++
-			case !skipDiff.diffClusterID && !skipDiff.diffSmURL && skipDiff.diffOther:
+			case !r.skipDiff.diffClusterID && !r.skipDiff.diffSmURL && r.skipDiff.diffOther:
 				skippedSameClusterIDSameSmURLOtherDiff++
 			}
-			if !skipDiff.diffClientID && !skipDiff.diffSmURL {
+			if !r.skipDiff.diffClientID && !r.skipDiff.diffSmURL {
 				skippedSameClientIDSameSMUrl++
-				if skipDiff.diffClusterID {
+				if r.skipDiff.diffClusterID {
 					skippedDiffClusterIDSameSmURLSameClientID++
 				}
 			}
-			if skipDiff.diffClientID {
+			if r.skipDiff.diffClientID {
 				skippedDiffClientId++
-				s.logger.Info(fmt.Sprintf("skipped instance %s has different client ID in secret vs db", instance.InstanceID))
+				s.logger.Info(fmt.Sprintf("skipped instance %s has different client ID in secret vs db", r.instance.InstanceID))
 			}
-			if skipDiff.diffSmURL {
+			if r.skipDiff.diffSmURL {
 				skippedSMUrl++
 			}
-
-			//clusterid different but the same smurl/clientid
 			continue
 		}
-		if updated {
-			s.logger.Info(fmt.Sprintf("update done for instance %s", instance.InstanceID))
+		if r.updated {
+			s.logger.Info(fmt.Sprintf("update done for instance %s", r.instance.InstanceID))
 			updateDone++
 		} else {
-			s.logger.Info(fmt.Sprintf("no need to update instance %s", instance.InstanceID))
+			s.logger.Info(fmt.Sprintf("no need to update instance %s", r.instance.InstanceID))
 			updateNotDoneDueOkState++
 		}
 	}
@@ -251,7 +279,7 @@ func (s *Manager) ReconcileSecretForInstance(instance *internal.Instance) (bool,
 		return false, false, SkipDiff{}, fmt.Errorf("while getting secret from cluster for instance %s : %s", instance.InstanceID, err)
 	}
 
-	if value, ok := currentSecret.Labels[skipReconciliationLabel]; ok && value == "true" {
+	if value, ok := currentSecret.Labels[SkipReconciliationLabel]; ok && value == "true" {
 		s.logger.Info(fmt.Sprintf("skip reconciliation of sap-btp-manager secret for instance %s", instance.InstanceID))
 		diff := SkipDiff{
 			diffClientID:  string(currentSecret.Data[secretClientId]) != string(futureSecret.Data[secretClientId]),
@@ -283,6 +311,43 @@ func (s *Manager) ReconcileSecretForInstance(instance *internal.Instance) (bool,
 	}
 
 	return false, false, SkipDiff{}, nil
+}
+
+// SecretStableFieldsMatch reports whether the clientid and tokenurl in the existing secret
+// match the corresponding fields in the incoming credentials.
+// These fields never change when only a service binding's clientsecret is rotated.
+// A match means the skip-reconciliation label was set for credential rotation, not for user management.
+func SecretStableFieldsMatch(existing *v1.Secret, creds *internal.ServiceManagerOperatorCredentials) bool {
+	if existing == nil || creds == nil {
+		return false
+	}
+	return reflect.DeepEqual(existing.Data[secretClientId], []byte(creds.ClientID)) &&
+		reflect.DeepEqual(existing.Data[secretTokenUrl], []byte(creds.URL))
+}
+
+// SecretClusterIDMatches reports whether the cluster_id stored in the existing secret
+// matches the given clusterID. The cluster_id is KEB-owned and stable for the instance,
+// so a mismatch signals an unexpected secret and callers should not treat it as a rotation.
+func SecretClusterIDMatches(existing *v1.Secret, clusterID string) bool {
+	if existing == nil {
+		return false
+	}
+	return reflect.DeepEqual(existing.Data[secretClusterId], []byte(clusterID))
+}
+
+// SecretSatisfiesDesired reports whether s1 already contains all non-empty values from s2.
+// Keys that are empty (or absent) in s2 are ignored — they are treated as "not provided".
+func SecretSatisfiesDesired(s1, s2 *v1.Secret) bool {
+	for _, key := range []string{secretClientSecret, secretClientId, secretSmUrl, secretTokenUrl, secretClusterId} {
+		desired := s2.Data[key]
+		if len(desired) == 0 {
+			continue
+		}
+		if !reflect.DeepEqual(s1.Data[key], desired) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Manager) compareSecrets(s1, s2 *v1.Secret) ([]string, error) {
@@ -324,7 +389,7 @@ func PrepareSecret(credentials *internal.ServiceManagerOperatorCredentials, clus
 		return nil, fmt.Errorf("client Id not set")
 	}
 	if credentials.ClientSecret == "" {
-		return nil, fmt.Errorf("clients ecret not set")
+		return nil, fmt.Errorf("clientsecret not set")
 	}
 	if credentials.ServiceManagerURL == "" {
 		return nil, fmt.Errorf("service manager url not set")
@@ -377,7 +442,11 @@ func CreateOrUpdateSecret(k8sClient client.Client, futureSecret *v1.Secret, log 
 		return nil
 	default:
 		if !reflect.DeepEqual(currentSecret.Labels, BtpManagerLabels) {
-			log.Warn(fmt.Sprintf("the secret %s was not created by KEB and its data will be overwritten", BtpManagerSecretName))
+			if currentSecret.Labels[SkipReconciliationLabel] == "true" {
+				log.Info(fmt.Sprintf("the skip-reconciliation label will be deleted from secret %s, from now on the secret will be automatically managed by KEB", BtpManagerSecretName))
+			} else {
+				log.Warn(fmt.Sprintf("the secret %s was not created by KEB and its data will be overwritten", BtpManagerSecretName))
+			}
 		}
 
 		currentSecret.Data = futureSecret.Data
@@ -391,4 +460,31 @@ func CreateOrUpdateSecret(k8sClient client.Client, futureSecret *v1.Secret, log 
 		log.Info("the secret for BTP Manager updated")
 		return nil
 	}
+}
+
+// UpdateSecretCredentialsPreservingClusterIDAndLabels updates only the credential data keys
+// (clientid, clientsecret, sm_url, tokenurl) on the existing secret, leaving cluster_id,
+// labels (including skip-reconciliation) and annotations untouched. It is used when the secret
+// carries the skip-reconciliation label and clientid/tokenurl match, but cluster_id differs:
+// the credentials are rotated while the unexpected cluster_id and the protective label are kept.
+func UpdateSecretCredentialsPreservingClusterIDAndLabels(k8sClient client.Client, existing *v1.Secret, credentials *internal.ServiceManagerOperatorCredentials, log *slog.Logger) error {
+	if existing == nil {
+		return fmt.Errorf("empty secret given")
+	}
+	if credentials == nil {
+		return fmt.Errorf("empty credentials given")
+	}
+	if existing.Data == nil {
+		existing.Data = map[string][]byte{}
+	}
+	existing.Data[secretClientId] = []byte(credentials.ClientID)
+	existing.Data[secretClientSecret] = []byte(credentials.ClientSecret)
+	existing.Data[secretSmUrl] = []byte(credentials.ServiceManagerURL)
+	existing.Data[secretTokenUrl] = []byte(credentials.URL)
+
+	if err := k8sClient.Update(context.Background(), existing); err != nil {
+		return fmt.Errorf("failed to update the credentials in the secret for BTP Manager: %s", err)
+	}
+	log.Info("the credentials in the secret for BTP Manager updated, cluster_id and labels preserved")
+	return nil
 }

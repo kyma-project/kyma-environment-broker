@@ -20,7 +20,7 @@ kubectl create namespace garden-kyma-dev || true
 kubectl apply -f scripts/testing/yaml/kcr-configmap.yaml
 
 # Install Istio CRDs (needed for AuthorizationPolicy/VirtualService in the helm chart)
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 helm upgrade --install istio-base istio/base -n istio-system --set defaultRevision=default --wait
 # Remove Istio validating webhooks — istiod is not running locally

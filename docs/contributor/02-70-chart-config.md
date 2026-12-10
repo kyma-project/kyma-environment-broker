@@ -22,23 +22,23 @@
 | global.images.cloudsql_<br>proxy.tag | - | `2.11.3-sap` |
 | global.images.container_<br>registry.path | - | `europe-docker.pkg.dev/kyma-project/prod` |
 | global.images.kyma_environment_<br>broker.dir | - | None |
-| global.images.kyma_environment_<br>broker.version | - | `1.35.39` |
+| global.images.kyma_environment_<br>broker.version | - | `1.35.41` |
 | global.images.kyma_environment_<br>broker_schema_migrator.<br>dir | - | None |
-| global.images.kyma_environment_<br>broker_schema_migrator.<br>version | - | `1.35.39` |
+| global.images.kyma_environment_<br>broker_schema_migrator.<br>version | - | `1.35.41` |
 | global.images.kyma_environments_<br>subaccount_cleanup_job.<br>dir | - | None |
-| global.images.kyma_environments_<br>subaccount_cleanup_job.<br>version | - | `1.35.39` |
+| global.images.kyma_environments_<br>subaccount_cleanup_job.<br>version | - | `1.35.41` |
 | global.images.kyma_environment_<br>expirator_job.dir | - | None |
-| global.images.kyma_environment_<br>expirator_job.<br>version | - | `1.35.39` |
+| global.images.kyma_environment_<br>expirator_job.<br>version | - | `1.35.41` |
 | global.images.kyma_environment_<br>deprovision_retrigger_<br>job.dir | - | None |
-| global.images.kyma_environment_<br>deprovision_retrigger_<br>job.version | - | `1.35.39` |
+| global.images.kyma_environment_<br>deprovision_retrigger_<br>job.version | - | `1.35.41` |
 | global.images.kyma_environment_<br>runtime_reconciler.<br>dir | - | None |
-| global.images.kyma_environment_<br>runtime_reconciler.<br>version | - | `1.35.39` |
+| global.images.kyma_environment_<br>runtime_reconciler.<br>version | - | `1.35.41` |
 | global.images.kyma_environment_<br>subaccount_sync.dir | - | None |
-| global.images.kyma_environment_<br>subaccount_sync.<br>version | - | `1.35.39` |
+| global.images.kyma_environment_<br>subaccount_sync.<br>version | - | `1.35.41` |
 | global.images.kyma_environment_<br>service_binding_cleanup_<br>job.dir | - | None |
-| global.images.kyma_environment_<br>service_binding_cleanup_<br>job.version | - | `1.35.39` |
+| global.images.kyma_environment_<br>service_binding_cleanup_<br>job.version | - | `1.35.41` |
 | global.images.kyma_environment_<br>analytics.dir | - | None |
-| global.images.kyma_environment_<br>analytics.version | - | `1.35.39` |
+| global.images.kyma_environment_<br>analytics.version | - | `1.35.41` |
 | global.images.kyma_environment_<br>analytics.repository | - | `` |
 | global.images.kyma_environment_<br>analytics.tag | - | `` |
 | global.ingress.<br>domainName | - | `localhost` |
@@ -253,7 +253,6 @@
 | runtimeReconciler.<br>enabled | Enables or disables the Runtime Reconciler deployment. | `True` |
 | runtimeReconciler.<br>jobEnabled | If true, enables the periodic reconciliation job. | `True` |
 | runtimeReconciler.<br>jobInterval | Interval (in minutes) between reconciliation job runs. | `1440` |
-| runtimeReconciler.<br>jobReconciliationDelay | Delay before starting reconciliation after job trigger. | `1s` |
 | runtimeReconciler.<br>metricsPort | Port on which the reconciler exposes Prometheus metrics. | `8081` |
 | serviceBindingCleanup.<br>dryRun | If true, the Job only logs what would be deleted without actually removing any bindings. | `False` |
 | serviceBindingCleanup.<br>enabled | If true, enables the Service Binding Cleanup CronJob. | `True` |
