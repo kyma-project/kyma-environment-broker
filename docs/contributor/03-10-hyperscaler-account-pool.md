@@ -36,7 +36,7 @@ metadata:
 
 ## Shared Credentials
 
-For a certain type of SAP BTP, Kyma runtimes, KEB can use the same credentials for multiple tenants.
+For a certain type of instances of Kyma runtime on SAP platform, KEB can use the same credentials for multiple tenants.
 In such a case, the Secret with credentials must be labeled differently by adding the **shared** label set to `true`. Shared credentials are not assigned to any tenant.
 Multiple tenants can share the Secret with credentials. That is, many shoots (Shoot resources) can refer to the same Secret. This reference is represented by the CredentialsBinding resource.
 When KEB queries for a Secret for a given hyperscaler, the least used Secret is chosen.  
@@ -75,7 +75,7 @@ metadata:
 
 ## Assured Workloads
 
-SAP BTP, Kyma runtime supports the BTP `cf-sa30` Google Cloud subaccount region. This region uses the Assured Workloads Kingdom of Saudi Arabia (KSA) control package. Kyma Control Plane manages cf-sa30 Kyma runtimes in a separate
+Kyma runtime supports the BTP `cf-sa30` Google Cloud subaccount region. This region uses the Assured Workloads Kingdom of Saudi Arabia (KSA) control package. Kyma Control Plane manages cf-sa30 Kyma runtimes in a separate
 Google Cloud hyperscaler account pool. The Secret contains the label **hyperscalerType** set to `gcp_cf-sa30`. The following is an example of a Secret that uses the Assured Workloads KSA control package:
 
 ```yaml

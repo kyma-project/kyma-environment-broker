@@ -2,7 +2,7 @@
 
 # Subaccount Sync
 
-Subaccount Sync is an application that performs reconciliation tasks on SAP BTP, Kyma runtime, synchronizing Kyma and Runtime custom
+Subaccount Sync is an application that performs reconciliation tasks on Kyma runtime on SAP platform, synchronizing Kyma and Runtime custom
 resource (CR) labels with subaccount attributes.
 
 ## Details

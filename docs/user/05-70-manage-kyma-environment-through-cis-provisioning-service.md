@@ -1,12 +1,12 @@
 <!--{"metadata":{"publish":true}}-->
 
-# Manage SAP BTP, Kyma Runtime Using the Provisioning API
+# Manage Kyma Runtime on SAP Platform Using the Provisioning API
 
-The SAP Cloud Management service (technical name: `cis`) provides the Provisioning Service API to create and manage available environments. Use the Provisioning Service API to automatically manage and access SAP BTP, Kyma runtime.
+The SAP Cloud Management service (technical name: `cis`) provides the Provisioning Service API to create and manage available environments. Use the Provisioning Service API to automatically manage and access Kyma runtime on SAP platform.
 
 ## Prerequisites
 
-* Your subaccount must have entitlements for SAP BTP, Kyma runtime and SAP Cloud Management Service for SAP BTP. See [Managing Entitlements and Quotas Using the Cockpit](https://help.sap.com/docs/btp/sap-business-technology-platform/managing-entitlements-and-quotas-using-cockpit?&version=Cloud).
+* Your subaccount must have entitlements for Kyma runtime on SAP platform and SAP Cloud Management Service for SAP BTP. See [Managing Entitlements and Quotas Using the Cockpit](https://help.sap.com/docs/btp/sap-business-technology-platform/managing-entitlements-and-quotas-using-cockpit?&version=Cloud).
 
 * Command line interface (CLI) tools:
 

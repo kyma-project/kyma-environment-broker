@@ -2,7 +2,7 @@
 
 # Assigning Kyma Instances to IaaS Provider Accounts
 
-Assignment rules for SAP BTP, Kyma runtime to IaaS provider accounts determine how Kyma instances are mapped to specific cloud provider account pools based on provider type, plan, and, in some cases, region.
+Assignment rules for Kyma runtime on SAP platform to IaaS provider accounts determine how Kyma instances are mapped to specific cloud provider account pools based on provider type, plan, and, in some cases, region.
 
 Each IaaS provider (Amazon Web Services, Google Cloud, Microsoft Azure, SAP Cloud Infrastructure, Google Distributed Cloud Hosted) provides pools of accounts to which your Kyma instances are assigned.
 The assignment is primarily based on the IaaS provider type. This means that Kyma instances in one global account are assigned to a single account of a particular IaaS provider.

@@ -2,7 +2,7 @@
 
 # Subaccount Cleanup CronJob
 
-Each SAP BTP, Kyma runtime instance in the Kyma Environment Broker (KEB) database belongs to a global account and to a subaccount.
+Each instance of Kyma runtime on SAP platform in the Kyma Environment Broker (KEB) database belongs to a global account and to a subaccount.
 Subaccount Cleanup is an application that periodically calls the CIS service and reports **Subaccount_Deletion** events.
 Based on these events, Subaccount Cleanup triggers the deprovisioning action on Kyma runtime instances belonging to the given subaccount.
 
