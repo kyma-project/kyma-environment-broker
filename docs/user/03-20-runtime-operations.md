@@ -1,8 +1,8 @@
 <!--{"metadata":{"publish":false}}-->
 
-# SAP BTP, Kyma Runtime Operations
+# Kyma Runtime on SAP Platform Operations
 
-Kyma Environment Broker (KEB) allows you to configure operations you can run on SAP BTP, Kyma runtime. Each operation is processed by several single-step stages ordered in a queue. As every step can be re-launched multiple times, you should determine a behavior for each step in case of a processing failure. Choose one of the following options:
+Kyma Environment Broker (KEB) allows you to configure operations you can run on Kyma runtime on SAP platform. Each operation is processed by several single-step stages ordered in a queue. As every step can be re-launched multiple times, you should determine a behavior for each step in case of a processing failure. Choose one of the following options:
 
 * Returning an error, which interrupts the entire process, or skipping step execution.
 * Repeating the entire operation after a specified period.
@@ -14,7 +14,7 @@ An operation can consist of multiple stages, which are single-step grouping unit
 ## Provisioning
 
 The provisioning process is executed when the instance is created, or an unsuspension is triggered.
-Each provisioning step is responsible for a separate part of preparing a SAP BTP, Kyma runtime instance. For example, in a step you can provide tokens, credentials, or URLs to integrate Kyma runtime with external systems.
+Each provisioning step is responsible for a separate part of preparing a Kyma runtime instance. For example, in a step you can provide tokens, credentials, or URLs to integrate Kyma runtime with external systems.
 You can find all the provisioning steps in the [provisioning](../../cmd/broker/provisioning.go) file.
 
 > ### Note:
@@ -44,7 +44,7 @@ The process for updating SAP Service Manager credentials is different. The crede
 
 ## Provide Additional Steps
 
-You can configure SAP BTP, Kyma runtime operations by providing additional steps. Every operation is based on the same Operation structure. See the implementation of `internal.Operation` structure in [model.go](../../internal/model.go).
+You can configure Kyma runtime operations by providing additional steps. Every operation is based on the same Operation structure. See the implementation of `internal.Operation` structure in [model.go](../../internal/model.go).
 The following examples present how to extend the KEB process based on the provisioning operation. Extensions for other processes follow the same steps but require their specific structures.
 
 <div tabs name="runtime-provisioning-deprovisioning" group="runtime-provisioning-deprovisioning">

@@ -2,7 +2,7 @@
 
 # Trial Cleanup CronJob and Free Cleanup CronJob
 
-Trial Cleanup CronJob and Free Cleanup CronJob are Jobs that cause the SAP BTP, Kyma runtime instances with the trial or free plans to expire 14 or 30 days after their creation, respectively.
+Trial Cleanup CronJob and Free Cleanup CronJob are Jobs that cause the instances of Kyma runtime on SAP platform with the trial or free plans to expire 14 or 30 days after their creation, respectively.
 Expiration means that the Kyma runtime instance is suspended and the `expired` flag is set.
 
 ## Details

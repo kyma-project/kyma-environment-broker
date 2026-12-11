@@ -8,7 +8,7 @@
 > An attempt to enable gVisor for a non-allowlisted account results in an error.
 > The **gvisor** parameter is validated against the global account allowlist on every field where it appears. If **gvisor** is set on any worker pool (main or additional) and the global account is not allowlisted, the entire request is rejected.
 
-For cloud-native container security and portability, you can enable the [gVisor](https://gvisor.dev/) container runtime sandbox on the main Kyma worker pool and on additional worker node pools when provisioning or updating SAP BTP, Kyma runtime.
+For cloud-native container security and portability, you can enable the [gVisor](https://gvisor.dev/) container runtime sandbox on the main Kyma worker pool and on additional worker node pools when provisioning or updating Kyma runtime on SAP platform.
 
 ## Provisioning with gVisor
 
