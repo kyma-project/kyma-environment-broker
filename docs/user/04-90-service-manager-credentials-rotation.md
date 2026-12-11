@@ -18,11 +18,6 @@
   SAP Cloud Management service creates a new SAP Service Manager binding (new `clientsecret`) and sends the new credentials to your Kyma runtime. The `sap-btp-manager` Secret is then updated with the new credentials, and the SAP BTP service  
   operator starts using them. Only after the cluster uses the new credentials does SAP Cloud Management service delete the old binding. This overlap keeps the rotation downtime-free.
                                                                                                                                                                                                                                                   
-  ## Verifying a Rotation                                                                                                                                                                                                                         
-   
-  If you want to confirm a rotation happened, you can check the instance audit log, retrieved from the `/runtimes` endpoint with `actions=true`. Two actions record the rotation: an `SMCredentialsUpdate` action records that the credentials    
-  changed in the database, and a `BTPSecretSync` action records that the `sap-btp-manager` Secret was updated in the cluster. Each action stores the details in its message.
-                                                                                                                                                                                                                                                  
   ## Rotation Behavior When Reconciliation Is Paused
 
   Kyma runtime keeps the `sap-btp-manager` Secret synchronized with the credentials it stores and reverts manual changes. If you have set the `kyma-project.io/skip-reconciliation: "true"` label to manage the `sap-btp-manager` Secret 
