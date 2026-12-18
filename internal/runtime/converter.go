@@ -77,8 +77,10 @@ func (c *converter) applyOperation(source *internal.Operation, target *pkg.Opera
 		if len(source.RawParameters) > 0 {
 			target.RawParameters = sanitizeRawParams(source.RawParameters)
 			_ = json.Unmarshal(target.RawParameters, &target.Parameters)
-		} else {
-			// fallback for operations created before this fix
+		} else if !source.RequestedBTPCredentialsUpdate {
+			// fallback for operations created before this fix.
+			// A credentials-only update carries no RawParameters, so skip the fallback to avoid
+			// surfacing the full inherited parameter set as if the user had changed it.
 			target.Parameters = source.ProvisioningParameters.Parameters
 		}
 		target.Parameters.TargetSecret = nil
