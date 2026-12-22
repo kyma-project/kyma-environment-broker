@@ -354,7 +354,7 @@ func (s *Manager) compareSecrets(s1, s2 *v1.Secret) ([]string, error) {
 	areSecretEqualByKey := func(key string) (bool, error) {
 		currentValue, ok := s1.Data[key]
 		if !ok {
-			return false, fmt.Errorf("while getting the value for the key %s in the first secret", key)
+			return false, nil
 		}
 		expectedValue, ok := s2.Data[key]
 		if !ok {
