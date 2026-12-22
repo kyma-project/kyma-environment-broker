@@ -95,6 +95,24 @@ func TestBtpManagerReconciler(t *testing.T) {
 			environment.assureConsistency()
 		})
 
+		t.Run("reconcile when a field is deleted from secret", func(t *testing.T) {
+			skrIdx := 0
+			skrCfg := environment.skrs[skrIdx].Config
+			skrSecret := environment.getSecretFromSkr(skrCfg)
+			require.NotNil(t, skrSecret)
+			delete(skrSecret.Data, secretSmUrl)
+			environment.updateSecretToSkr(skrCfg, skrSecret)
+
+			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			assert.NoError(t, err)
+			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
+			assert.Equal(t, 1, stats.updatedCnt)
+			assert.Equal(t, expectedInstancesCount-1, stats.updateErrorsCnt+stats.notChangedCnt)
+			assert.Zero(t, stats.skippedCnt)
+			environment.assertAllSecretDataAreSet()
+			environment.assureConsistency()
+		})
+
 		// TODO all following test cases depend on the previous one - remove this dependency
 		t.Run("reconcile when all secrets are correct", func(t *testing.T) {
 			environment.assertAllSecretDataAreSet()
@@ -409,8 +427,8 @@ func TestManager(t *testing.T) {
 		assert.NoError(t, err)
 
 		notMatchingKeys, err := manager.compareSecrets(current, expected)
-		assert.Nil(t, notMatchingKeys)
-		assert.Error(t, err)
+		assert.NoError(t, err)
+		assert.Equal(t, []string{secretClientSecret}, notMatchingKeys)
 	})
 
 	t.Run("compare secrets where some of data is missing and data are different", func(t *testing.T) {
@@ -434,8 +452,8 @@ func TestManager(t *testing.T) {
 		assert.NoError(t, err)
 
 		notMatchingKeys, err := manager.compareSecrets(current, expected)
-		assert.Nil(t, notMatchingKeys)
-		assert.Error(t, err)
+		assert.NoError(t, err)
+		assert.Equal(t, []string{secretClientSecret, secretClientId, secretSmUrl, secretTokenUrl, secretClusterId}, notMatchingKeys)
 	})
 }
 
