@@ -6,9 +6,11 @@ Runtime Reconciler is an application that performs reconciliation tasks on SAP B
 
 ## Details
 
-Runtime Reconciler reconciles BTP Manager Secrets on Kyma runtimes with a Job, 
+Runtime Reconciler reconciles the `sap-btp-manager` Secret on Kyma runtimes with a Job, 
 which periodically loops over all instances from the KEB database. Each instance has an existing assigned Runtime ID. 
 The Job checks if the Secret on the Kyma runtime matches the credentials from the KEB database.
+
+The Job is the periodic safety net. When credentials change through an update request, the Secret is synchronized immediately by the update operation. See [SAP Service Manager Credentials Synchronization](03-91-btp-operator-credentials-sync.md).
 
 > ### Note:
 > If you modify or delete the `sap-btp-manager` Secret, it is reverted to its previous settings or regenerated within 24 hours. However, if the Secret is labeled with `kyma-project.io/skip-reconciliation: "true"`, the Job skips reconciliation for this Secret.
@@ -38,5 +40,4 @@ Use the following environment variables to configure the application:
 | **RUNTIME_RECONCILER_&#x200b;DRY_RUN** | <code>false</code> | If true, runs the reconciler in dry-run mode (no changes are made, only logs actions). |
 | **RUNTIME_RECONCILER_&#x200b;JOB_ENABLED** | <code>true</code> | If true, enables the periodic reconciliation job. |
 | **RUNTIME_RECONCILER_&#x200b;JOB_INTERVAL** | <code>1440</code> | Interval (in minutes) between reconciliation job runs. |
-| **RUNTIME_RECONCILER_&#x200b;JOB_RECONCILIATION_&#x200b;DELAY** | <code>1s</code> | Delay before starting reconciliation after job trigger. |
 | **RUNTIME_RECONCILER_&#x200b;METRICS_PORT** | <code>8081</code> | Port on which the reconciler exposes Prometheus metrics. |

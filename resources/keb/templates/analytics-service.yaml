@@ -6,6 +6,9 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ .Values.analytics.name }}
     app.kubernetes.io/instance: {{ .Values.namePrefix }}
+{{- if .Values.global.istio.ambient.enabled }}
+{{- include "istio.waypointLabels" . | nindent 4 }}
+{{- end }}
 spec:
   selector:
     app.kubernetes.io/name: {{ .Values.analytics.name }}

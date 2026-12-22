@@ -39,7 +39,7 @@ func NewJob(manager *Manager, logs *slog.Logger, metricsRegistry *prometheus.Reg
 	}
 }
 
-func (s *Job) Start(autoReconcileInterval int, jobReconciliationDelay time.Duration) {
+func (s *Job) Start(autoReconcileInterval int) {
 	metrics := NewMetrics(s.metricsRegistry, s.appName)
 	promHandler := promhttp.HandlerFor(s.metricsRegistry, promhttp.HandlerOpts{Registry: s.metricsRegistry})
 	http.Handle("/metrics", promHandler)
@@ -55,7 +55,7 @@ func (s *Job) Start(autoReconcileInterval int, jobReconciliationDelay time.Durat
 	scheduler := gocron.NewScheduler(time.UTC)
 	_, schedulerErr := scheduler.Every(autoReconcileInterval).Minutes().Do(func() {
 		s.logs.Info(fmt.Sprintf("runtime-reconciler: scheduled call started at %s", time.Now()))
-		_, reconcileErr := s.btpOperatorManager.ReconcileAll(jobReconciliationDelay, metrics)
+		_, reconcileErr := s.btpOperatorManager.ReconcileAll(metrics)
 		if reconcileErr != nil {
 			s.logs.Error(fmt.Sprintf("runtime-reconciler: scheduled call finished with error: %s", reconcileErr))
 		} else {
