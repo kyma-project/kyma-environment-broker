@@ -101,7 +101,7 @@ func TestBtpManagerReconciler(t *testing.T) {
 			delete(skrSecret.Data, secretSmUrl)
 			environment.updateSecretToSkr(skrCfg, skrSecret)
 
-			stats, err := environment.manager.ReconcileAll(jobReconciliationDelay, nil)
+			stats, err := environment.manager.ReconcileAll(nil)
 			assert.NoError(t, err)
 			assert.Equal(t, expectedInstancesCount, stats.instanceCnt)
 			assert.Equal(t, 1, stats.updatedCnt)
