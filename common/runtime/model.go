@@ -478,6 +478,7 @@ const (
 	PlanParam            = "plan"
 	StateParam           = "state"
 	OperationDetailParam = "op_detail"
+	OperationCountParam  = "ops_count"
 	KymaConfigParam      = "kyma_config"
 	ClusterConfigParam   = "cluster_config"
 	ExpiredParam         = "expired"
@@ -502,6 +503,9 @@ type ListParameters struct {
 	PageSize int
 	// OperationDetail specifies whether the server should respond with all operations, or only the last operation. If not set, the server by default sends all operations
 	OperationDetail OperationDetail
+	// OperationCount limits how many operations per type are returned when OperationDetail is set to all.
+	// 0 means no limit. When unset the server applies a default limit.
+	OperationCount int
 	// KymaConfig specifies whether kyma configuration details should be included in the response for each runtime
 	KymaConfig bool
 	// ClusterConfig specifies whether Gardener cluster configuration details should be included in the response for each runtime
