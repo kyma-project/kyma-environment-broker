@@ -2,7 +2,7 @@
 
 # Custom OpenID Connect Configuration
 
-During SAP BTP, Kyma runtime provisioning or update, you can provide your custom Open ID Connect (OIDC) configuration as a list of `oidc` objects or as a single `oidc` object. You can also have no OIDC configuration.
+During provisioning or updating of Kyma runtime on SAP platform, you can provide your custom Open ID Connect (OIDC) configuration as a list of `oidc` objects or as a single `oidc` object. You can also have no OIDC configuration.
 
 ## Configuring the OIDC Property as a List of `oidc` Objects
 

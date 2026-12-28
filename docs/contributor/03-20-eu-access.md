@@ -4,7 +4,7 @@
 
 EU Access ensures that your data residency is within the European Economic Area or Switzerland.
 
-SAP BTP, Kyma runtime supports the following EU Access BTP subaccount regions:
+Kyma runtime on SAP platform supports the following EU Access BTP subaccount regions:
 - `cf-eu11` (AWS)
 - `cf-ch20` (Azure)
 - `cf-eu01` (SAP Cloud Infrastructure)

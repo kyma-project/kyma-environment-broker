@@ -2,7 +2,7 @@
 
 # Deprovision Retrigger CronJob
 
-Deprovision Retrigger CronJob is a Job that attempts to deprovision a SAP BTP, Kyma runtime instance again.
+Deprovision Retrigger CronJob is a Job that attempts to deprovision an instance of Kyma runtime on SAP platform again.
 
 ## Details
 

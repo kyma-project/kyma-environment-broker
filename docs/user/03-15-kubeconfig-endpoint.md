@@ -4,7 +4,7 @@
 
 ## Overview
 
-Kyma Environment Broker (KEB) provides an endpoint that enables you to retrieve the kubeconfig file for accessing an SAP BTP, Kyma runtime instance.
+Kyma Environment Broker (KEB) provides an endpoint that enables you to retrieve the kubeconfig file for accessing an instance of Kyma runtime on SAP platform.
 
 ## HTTP Request
 

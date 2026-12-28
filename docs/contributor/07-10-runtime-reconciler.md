@@ -2,7 +2,7 @@
 
 # Runtime Reconciler
 
-Runtime Reconciler is an application that performs reconciliation tasks on SAP BTP, Kyma runtime.
+Runtime Reconciler is an application that performs reconciliation tasks on Kyma runtime on SAP platform.
 
 ## Details
 

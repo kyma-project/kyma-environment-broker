@@ -4,7 +4,7 @@
 
 With the Hyperscaler Account Pool (HAP) rule configuration functionality, you can control pool selection from a configurable helm property. 
 A pool is a set of Gardener's CredentialsBinding custom resources that share the same labels. 
-Pool selection is a process that decides which SecretBinding (CredentialsBinding) pool is the most suitable for each SAP BTP, Kyma runtime creation request.
+Pool selection is a process that decides which SecretBinding (CredentialsBinding) pool is the most suitable for each creation request for Kyma runtime on SAP platform.
 The process generates a list of requirements for a [label selector](#label-selector) based on Kyma runtime's attributes.
 
 The label selector requirements are used to query Gardener's SecretBindings (CredentialsBindings).

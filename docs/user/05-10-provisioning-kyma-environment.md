@@ -1,8 +1,8 @@
 <!--{"metadata":{"publish":true}}-->
 
-# Provision SAP BTP, Kyma Runtime Using Kyma Environment Broker
+# Provision Kyma Runtime on SAP Platform Using Kyma Environment Broker
 
-Provision SAP BTP, Kyma runtime on Microsoft Azure using Kyma Environment Broker (KEB).
+Provision Kyma runtime on SAP platform on Microsoft Azure using Kyma Environment Broker (KEB).
 
 ## Procedure
 

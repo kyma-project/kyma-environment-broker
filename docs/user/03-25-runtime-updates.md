@@ -1,6 +1,6 @@
 <!--{"metadata":{"publish":false}}-->
 
-# SAP BTP, Kyma Runtime Updates
+# Updating Kyma Runtime on SAP Platform
 
 ## Overview
 

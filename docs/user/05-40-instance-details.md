@@ -1,8 +1,8 @@
 <!--{"metadata":{"publish":true}}-->
 
-# Check SAP BTP, Kyma Runtime Instance Details
+# Check Instance Details of Kyma Runtime on SAP Platform
 
-Get the SAP BTP, Kyma runtime instance details.
+Get the instance details of Kyma runtime on SAP platform.
 
 ## Procedure
 

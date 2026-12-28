@@ -1,8 +1,8 @@
 <!--{"metadata":{"publish":true}}-->
 
-# Set a Custom List of SAP BTP, Kyma Runtime Administrators
+# Set a Custom List of Kyma Runtime on SAP Platform Administrators
 
-Kyma Environment Broker (KEB) allows you to set a custom list of runtime administrators during SAP BTP, Kyma runtime provisioning and update operations.
+Kyma Environment Broker (KEB) allows you to set a custom list of runtime administrators during Kyma runtime on SAP platform provisioning and update operations.
 To do so, specify the additional **administrators** parameter in the provisioning or update request.
 
 > ### Note:

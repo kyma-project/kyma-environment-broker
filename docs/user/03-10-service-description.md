@@ -2,7 +2,7 @@
 
 # Service Description
 
-Kyma Environment Broker (KEB) is compatible with the [Open Service Broker API (OSB API)](https://www.openservicebrokerapi.org/) specification. It provides a ServiceClass that provisions SAP BTP, Kyma runtime in a cluster.
+Kyma Environment Broker (KEB) is compatible with the [Open Service Broker API (OSB API)](https://www.openservicebrokerapi.org/) specification. It provides a ServiceClass that provisions Kyma runtime on SAP platform in a cluster.
 
 ## Service Plans
 

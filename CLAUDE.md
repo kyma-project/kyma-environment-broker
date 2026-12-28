@@ -60,7 +60,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. Project-Specific Guidelines
 
-Kyma Environment Broker (KEB) is an Open Service Broker that provisions SAP BTP, Kyma runtime on third-party cloud providers. It orchestrates:
+Kyma Environment Broker (KEB) is an Open Service Broker that provisions Kyma runtime on SAP platform on third-party cloud providers. It orchestrates:
 - **Infrastructure Manager (KIM)** — provisions cluster infrastructure by creating `Runtime` Kubernetes resources
 - **Kyma Lifecycle Manager (KLM)** — installs Kyma on clusters by creating `Kyma` Kubernetes resources
 

@@ -13,7 +13,7 @@ Environments Cleanup CronJob removes Kyma runtimes older than 24h. The CronJob i
 ## Prerequisites
 
 * A Gardener project of choice to filter Shoots without a proper label and remove lingering Shoots
-* The Kyma Environment Broker (KEB) database to get an Instance ID for each SAP BTP, Kyma runtime marked for deletion
+* The Kyma Environment Broker (KEB) database to get an Instance ID for each Kyma runtime on SAP platform marked for deletion
 * KEB to trigger Kyma runtime deprovisioning
 * A Kubernetes client to clean up Runtime custom resources (CRs) created directly using Kyma Infrastructure Manager (KIM), omitting KEB
 

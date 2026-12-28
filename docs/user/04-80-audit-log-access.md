@@ -2,7 +2,7 @@
 
 # Audit Log Access
 
-Kyma Environment Broker (KEB) allows you to enable Audit Log Access during SAP BTP, Kyma runtime provisioning and update operations.
+Kyma Environment Broker (KEB) allows you to enable Audit Log Access during Kyma runtime on SAP platform provisioning and update operations.
 By default, Audit Log Access is disabled.
 To enable it, set the **auditLogAccess** parameter to `true` in the provisioning or update request.
 
