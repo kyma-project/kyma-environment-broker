@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -696,6 +697,78 @@ func TestRuntimeHandler(t *testing.T) {
 
 	})
 
+}
+
+func TestRuntimeHandler_OpsCount(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	k8sClient := fake.NewClientBuilder().Build()
+
+	// helper: create an instance with n update operations (most recent first by CreatedAt)
+	setupInstance := func(t *testing.T, n int) (storage.BrokerStorage, string) {
+		t.Helper()
+		db := storage.NewMemoryStorage()
+		instanceID := fixRandomID()
+		err := db.Instances().Insert(fixInstance(instanceID, time.Now()))
+		require.NoError(t, err)
+
+		provOp := fixture.FixProvisioningOperation(fixRandomID(), instanceID)
+		require.NoError(t, db.Operations().InsertOperation(provOp))
+
+		for i := range n {
+			op := fixture.FixUpdatingOperation(fixRandomID(), instanceID)
+			op.State = domain.Succeeded
+			op.CreatedAt = time.Now().Add(time.Duration(i+1) * time.Second)
+			require.NoError(t, db.Operations().InsertOperation(op))
+		}
+		return db, instanceID
+	}
+
+	getRuntimeUpdate := func(t *testing.T, db storage.BrokerStorage, url string) *pkg.UpdateOperationsData {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		router := httputil.NewRouter()
+		runtime.NewHandler(db, 2, "", k8sClient, log).AttachRoutes(router)
+		req, err := http.NewRequest("GET", url, nil)
+		require.NoError(t, err)
+		router.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		var page pkg.RuntimesPage
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &page))
+		require.Len(t, page.Data, 1)
+		return page.Data[0].Status.Update
+	}
+
+	t.Run("ops_count limits returned operations, totalCount reflects full set", func(t *testing.T) {
+		db, iid := setupInstance(t, 10)
+		upd := getRuntimeUpdate(t, db, fmt.Sprintf("/runtimes?op_detail=all&ops_count=5&instance_id=%s", iid))
+		require.NotNil(t, upd)
+		assert.Equal(t, 5, upd.Count)
+		assert.Equal(t, 10, upd.TotalCount)
+	})
+
+	t.Run("ops_count=0 returns all operations", func(t *testing.T) {
+		db, iid := setupInstance(t, 10)
+		upd := getRuntimeUpdate(t, db, fmt.Sprintf("/runtimes?op_detail=all&ops_count=0&instance_id=%s", iid))
+		require.NotNil(t, upd)
+		assert.Equal(t, 10, upd.Count)
+		assert.Equal(t, 10, upd.TotalCount)
+	})
+
+	t.Run("ops_count absent uses default of 20", func(t *testing.T) {
+		db, iid := setupInstance(t, 25)
+		upd := getRuntimeUpdate(t, db, fmt.Sprintf("/runtimes?op_detail=all&instance_id=%s", iid))
+		require.NotNil(t, upd)
+		assert.Equal(t, 20, upd.Count)
+		assert.Equal(t, 25, upd.TotalCount)
+	})
+
+	t.Run("invalid ops_count falls back to default of 20", func(t *testing.T) {
+		db, iid := setupInstance(t, 25)
+		upd := getRuntimeUpdate(t, db, fmt.Sprintf("/runtimes?op_detail=all&ops_count=notanumber&instance_id=%s", iid))
+		require.NotNil(t, upd)
+		assert.Equal(t, 20, upd.Count)
+		assert.Equal(t, 25, upd.TotalCount)
+	})
 }
 
 func TestRuntimeHandler_WithKimOnlyDrivenInstances(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -31,7 +32,7 @@ import (
 	"github.com/kyma-project/kyma-environment-broker/internal/storage/dbmodel"
 )
 
-const numberOfUpgradeOperationsToReturn = 2
+const defaultOperationCount = 20
 
 func checkIfLabelIsTrue(val string) bool {
 	return val == "true"
@@ -190,6 +191,7 @@ func (h *Handler) GetRuntimes(w http.ResponseWriter, req *http.Request) {
 	filter.PageSize = pageSize
 	filter.Page = page
 	opDetail := getOpDetail(req)
+	opsCount := getOpsCount(req)
 	runtimeResourceConfig := getBoolParam(pkg.RuntimeConfigParam, req)
 	bindings := getBoolParam(pkg.BindingsParam, req)
 	actions := getBoolParam(pkg.ActionsParam, req)
@@ -200,6 +202,7 @@ func (h *Handler) GetRuntimes(w http.ResponseWriter, req *http.Request) {
 		"pageSize", pageSize,
 		"page", page,
 		"opDetail", sanitizeForLog(string(opDetail)),
+		"opsCount", opsCount,
 		"runtimeResourceConfig", runtimeResourceConfig,
 		"bindings", bindings,
 		"actions", actions,
@@ -228,7 +231,7 @@ func (h *Handler) GetRuntimes(w http.ResponseWriter, req *http.Request) {
 
 		switch opDetail {
 		case pkg.AllOperation:
-			err = h.addAllOperationsToRuntime(&dto)
+			err = h.addAllOperationsToRuntime(&dto, opsCount)
 		case
 			pkg.LastOperation:
 			err = h.addLastOperationToRuntime(&dto)
@@ -331,7 +334,7 @@ func (h *Handler) determineStatusModifiedAt(dto *pkg.RuntimeDTO) error {
 	return nil
 }
 
-func (h *Handler) addAllOperationsToRuntime(dto *pkg.RuntimeDTO) error {
+func (h *Handler) addAllOperationsToRuntime(dto *pkg.RuntimeDTO, opsCount int) error {
 	operationsGroup, err := h.operationsDb.ListOperationsByInstanceIDGroupByType(dto.InstanceID)
 	if err != nil && !dberr.IsNotFound(err) {
 		return fmt.Errorf("while fetching operations for instance %s: %w", dto.InstanceID, err)
@@ -361,15 +364,15 @@ func (h *Handler) addAllOperationsToRuntime(dto *pkg.RuntimeDTO) error {
 
 	uOprs := operationsGroup.UpdateOperations
 	totalCount := len(uOprs)
-	if len(uOprs) > numberOfUpgradeOperationsToReturn {
-		uOprs = uOprs[0:numberOfUpgradeOperationsToReturn]
+	if opsCount > 0 && len(uOprs) > opsCount {
+		uOprs = uOprs[0:opsCount]
 	}
 	h.converter.ApplyUpdateOperations(dto, uOprs, totalCount)
 
 	ucOprs := operationsGroup.UpgradeClusterOperations
 	ucTotalCount := len(ucOprs)
-	if len(ucOprs) > numberOfUpgradeOperationsToReturn {
-		ucOprs = ucOprs[:numberOfUpgradeOperationsToReturn]
+	if opsCount > 0 && len(ucOprs) > opsCount {
+		ucOprs = ucOprs[:opsCount]
 	}
 	h.converter.ApplyUpgradingClusterOperations(dto, ucOprs, ucTotalCount)
 
@@ -516,6 +519,18 @@ func getOpDetail(req *http.Request) pkg.OperationDetail {
 	}
 
 	return opDetail
+}
+
+func getOpsCount(req *http.Request) int {
+	vals := req.URL.Query()[pkg.OperationCountParam]
+	if len(vals) == 0 {
+		return defaultOperationCount
+	}
+	n, err := strconv.Atoi(vals[0])
+	if err != nil || n < 0 {
+		return defaultOperationCount
+	}
+	return n
 }
 
 // sanitizeForLog removes control characters (newlines, carriage returns, tabs, etc.)
