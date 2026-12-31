@@ -416,6 +416,36 @@ func TestApplyOperation_UpdateRawParametersShowsOnlySubmittedFields(t *testing.T
 	assert.Equal(t, "", got.Parameters.Name, "Parameters should reflect raw payload, not merged state")
 }
 
+func TestApplyOperation_CredentialsOnlyUpdateHidesParameters(t *testing.T) {
+	// given
+	instance := fixInstance()
+	svc := NewConverter("eu")
+	dto, _ := svc.NewDTO(instance)
+	svc.ApplyProvisioningOperation(&dto, fixProvisioningOperation(domain.Succeeded, time.Now()))
+
+	// a credentials-only update carries no RawParameters but inherits the full parameter set
+	updateOp := internal.Operation{
+		CreatedAt:                     time.Now().Add(time.Second),
+		ID:                            "cred-upd-id",
+		State:                         domain.Succeeded,
+		RequestedBTPCredentialsUpdate: true,
+		ProvisioningParameters: internal.ProvisioningParameters{
+			Parameters: runtime.ProvisioningParametersDTO{
+				Name: "merged-name",
+			},
+		},
+	}
+
+	// when
+	svc.ApplyUpdateOperations(&dto, []internal.Operation{updateOp}, 1)
+
+	// then
+	require.Len(t, dto.Status.Update.Data, 1)
+	got := dto.Status.Update.Data[0]
+	assert.Nil(t, got.RawParameters)
+	assert.Equal(t, "", got.Parameters.Name, "credentials-only update must not surface the inherited parameter set")
+}
+
 func TestSanitizeRawParams(t *testing.T) {
 	t.Run("removes kubeconfig and targetSecret", func(t *testing.T) {
 		raw := json.RawMessage(`{"name":"x","kubeconfig":"k","targetSecret":"s","region":"eu"}`)
